@@ -12,8 +12,8 @@ particular host or successful CI on each operating system.
 | Area | Validated scope | Unsupported or unverified |
 | --- | --- | --- |
 | IPT / IAM / IDW / IPN | CFB, OLE properties with resource limits, and selected thumbnails | Drawing, feature, and PMI semantics |
-| Saved IPT geometry | Validated structures for RSeDb schema 31, Meta 8, and PmBRep major 19 / 25 / 26 / 28 / 30 / 31. Candidate: major 22 (see below) | Extrapolation to adjacent versions or unknown layouts |
-| Kernel | Observed SAB save versions 22000 / 22600 / 22700 / 22900 / 23100 / 23200, and 22300 for the candidate major; zlib / zstd | All entities in each version; history reevaluation |
+| Saved IPT geometry | Validated structures for RSeDb schema 31, Meta 8, and PmBRep major 19 / 25 / 26 / 28 / 30 / 31. Candidates: major 21 / 22 / 24 / 27 / 29 (see below) | Extrapolation to adjacent versions or unknown layouts |
+| Kernel | Observed SAB save versions 22000 / 22600 / 22700 / 22900 / 23100 / 23200, and 22200 / 22300 / 22500 / 22800 / 23000 for the candidate majors; zlib / zstd | All entities in each version; history reevaluation |
 | Geometry output | Analytic surfaces and limited NURBS, trims, and tolerance data; B-spline fits stored in the file for procedural curves and surfaces, as derived geometry with a warning | Approximations computed by this library; procedural geometry without a stored fit (helical threads) |
 | IAM | UFRx schema 15 / save major 31 with a fixed section-version sequence; saved references and placements | `.ipj` resolution, constraint solving, native colors |
 | State | Saved candidates, provenance, diagnostics, and explicit unverified status | Determining the current Model State, visibility, or substitution state |
@@ -23,8 +23,11 @@ A **candidate** segment major is one that was observed and is framed like its
 validated neighbours, but has no pinned regression fixture. Its table is read
 with `profile_status == "candidate_stored_table"` and the warning
 `candidate.profile_candidate`; validated majors report
-`supported_stored_table`. A candidate pairs one major with one SAB save version
-(22 with 22300). Other unlisted majors remain unsupported.
+`supported_stored_table`. A candidate pairs one major with one SAB save version:
+21 with 22200, 22 with 22300, 24 with 22500, 27 with 22800 and 29 with 23000.
+Majors 21 and 24 are read from the public parts of the vise and rim drawing
+sets; those parts are not yet entries of the regression manifest. Majors 20 and
+23 have not been observed and remain unsupported, as do other unlisted majors.
 
 The complete IAM section-version sequence is recorded in the capabilities JSON.
 Acceptance requires header, index, and record structure validation in addition
@@ -34,7 +37,10 @@ document, candidate, and assembly APIs.
 Geometry conversion handles planes, lines, circles and ellipses, cylinders and
 cones, elliptical cylinders, selected sphere and torus forms, explicit NURBS,
 limited subtype references, degenerate edges at cone apices, circular holes on
-spheres, and coaxial sections of elliptical cones. ASM 22700 tolerance data is
+spheres, and coaxial sections of elliptical cones. On circular cylinders and
+cones it also handles holes inside a boundary that crosses the chart seam, and
+holes between two complete rims such as a cross hole or a keyway. ASM 22700
+tolerance data is
 read through partial views; only vertices that match stored endpoints within
 the source tolerance are used. Unsupported subtypes, trims, and tolerant
 edges/coedges retain their original data and diagnostics, and stop conversion.

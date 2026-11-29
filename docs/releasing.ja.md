@@ -4,8 +4,8 @@
 
 ## 依存契約
 
-Rust は `acis-core=0.4.2` と `acis-py-bridge=0.4.2`、Python は
-`cq-acis>=0.4.2,<0.5` と共通モデル API 2 を必要とします。
+Rust は `acis-core=0.4.3` と `acis-py-bridge=0.4.3`、Python は
+`cq-acis>=0.4.3,<0.5` と共通モデル API 2 を必要とします。
 変換の修正はモデルや bridge を変えずに cq-acis だけで出るため、Python の下限は
 Rust の pin と同じ minor 系列の後の patch にできます。両方の値は
 `scripts/check_dependencies.py` が持ちます。形状変換は任意で、extra の `cadquery` と
@@ -14,6 +14,10 @@ Python の必要バージョンは cq-acis に合わせて 3.11 以降です。
 必要な依存が公開され、Cargo.lock が bridge と core の registry source/checksum を
 保持していることが前提です。ローカル path patch や未公開 wheel による結果では代替しません。
 この資料は公開済み・CI 通過済みという宣言ではありません。
+
+共通依存を公開済みの patch 版へ上げるときは `python scripts/bump_acis.py X.Y.Z` を使います。
+Rust の 2 つの pin、Python の下限、それらを記載した文書とスクリプト、3 つの lock、Rust の
+ライセンス通知をまとめて書き換え、途中で失敗したときは全ファイルを元に戻します。
 
 ## 手順
 

@@ -13,7 +13,7 @@ if _SHARED['acis-core'] != '=' + ACIS_VERSION or _SHARED['acis-py-bridge'] != '=
     raise ValueError('The shared ACIS core and bridge must have matching exact workspace pins')
 # The Python package may require a later patch of the same minor line than the
 # Rust pin: conversion fixes ship in cq-acis without a model or bridge change.
-CQ_ACIS_VERSION = '0.4.2'
+CQ_ACIS_VERSION = '0.4.3'
 ACIS_MINIMUM = tuple(map(int, CQ_ACIS_VERSION.split('.')))
 if ACIS_MINIMUM < tuple(map(int, ACIS_VERSION.split('.'))) or ACIS_MINIMUM[:2] != tuple(map(int, ACIS_VERSION.split('.')))[:2]:
     raise ValueError('The cq-acis floor must be in the minor line of the ACIS workspace pin and not below it')

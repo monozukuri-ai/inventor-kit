@@ -9,6 +9,7 @@ for standard reproduction steps. Detailed results default to
 | Tool | Purpose |
 | --- | --- |
 | `bump_version.py`, `versioning.py` | Update the single Cargo version and locks, or check them with `--check --tag vX.Y.Z` |
+| `bump_acis.py` | Move the shared ACIS dependency (`acis-core`, `acis-py-bridge`, `cq-acis`) to a published patch release: pins, Python floor, documents, locks and Rust notices together |
 | `fetch_public_samples.py`, `fetch_assembly_samples.py`, `fetch_drawing_samples.py` | Fetch fixtures from pinned sources |
 | `check_corpus.py`, `corpus_manifest.py`, `run_tests.py` | Verify hashes and dataset splits; run tests with no skips allowed |
 | `validate_public_samples.py` | Validate container, shared model, geometry, and optional oracle stages separately |
@@ -16,7 +17,7 @@ for standard reproduction steps. Detailed results default to
 | `validate_geometry.py`, `validate_components.py`, `validate_topology.py` | Check frozen geometry metrics, curves, surfaces, and topology |
 | `validate_tolerant_trims.py` | Check [tolerant boundaries and finite UV](../docs/tolerant-trims.md) against pinned source components |
 | `validate_analytic_closure.py` | Check [cylinder seams, shell closure, STEP and meshes](../docs/validation.md#reproduction-and-optional-oracles), retaining open auxiliary bodies as failures |
-| `validate_revolution_trims.py` | Qualify FTC10/CTC02 repaired faces, retained source boundaries, STEP and meshes; requires published cq-acis 0.4.2 or later |
+| `validate_revolution_trims.py` | Qualify FTC10/CTC02 repaired faces, retained source boundaries, STEP and meshes; requires published cq-acis 0.4.3 or later |
 | `validate_assembly.py` | Regression and holdout checks for IAM references, placements, omissions, and STEP |
 | `benchmark_parser.py`, `seed_fuzz_corpus.py`, `run_fuzz.py` | Measure fixed inputs and run bounded ASan fuzzing |
 | `capture_vendor_oracle.py`, `capture_model_states.py` | Optional Windows / Autodesk oracle capture |

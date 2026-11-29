@@ -24,7 +24,7 @@ Inventor's rendering are unverified. See the [drawing guide](docs/drawing.md).
 
 ## Installation
 
-Requires Python 3.11 or later, `cq-acis>=0.4.2,<0.5`, and shared model API 2.
+Requires Python 3.11 or later, `cq-acis>=0.4.3,<0.5`, and shared model API 2.
 `pip install inventor-kit` installs the parser and shared model. For shape
 conversion, choose one backend. The two extras install different builds of
 the same `OCP` module.
@@ -34,7 +34,7 @@ python -m pip install 'inventor-kit[cadquery]'  # CadQuery shapes, STEP export, 
 python -m pip install 'inventor-kit[occt]'      # OCCT shapes only, without CadQuery
 ```
 
-Source builds use Rust 1.93, maturin, and `acis-core` / `acis-py-bridge` 0.4.2
+Source builds use Rust 1.93, maturin, and `acis-core` / `acis-py-bridge` 0.4.3
 from crates.io. See the [development guide](docs/development.md) and
 [release requirements](docs/releasing.md).
 

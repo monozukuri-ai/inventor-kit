@@ -21,7 +21,7 @@ IDW を Viewer で開くと、保存済みのシートを表示できます。�
 
 ## インストール
 
-Python 3.11 以降、`cq-acis>=0.4.2,<0.5`、共通モデル API 2 を使用します。
+Python 3.11 以降、`cq-acis>=0.4.3,<0.5`、共通モデル API 2 を使用します。
 `pip install inventor-kit` でパーサと共通モデルが入ります。形状を変換する場合は、
 次の二つから一方を選んでください。それぞれ同じ `OCP` モジュールの別ビルドをインストールします。
 
@@ -31,7 +31,7 @@ python -m pip install 'inventor-kit[occt]'      # CadQuery なしで OCCT の形
 ```
 
 ソースビルドには Rust 1.93 と maturin、および `acis-core` / `acis-py-bridge`
-0.4.2 を crates.io から取得します。[開発・検証手順](docs/development.ja.md)と
+0.4.3 を crates.io から取得します。[開発・検証手順](docs/development.ja.md)と
 [リリース条件](docs/releasing.ja.md)を参照してください。
 
 ## 部品の読み込み

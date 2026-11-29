@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "acis-core"
-version = "0.4.2"
+version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4570c09a26fff3665e6f01d2b4e71c43d99bfa6e21a47a4aee00fcddb990cca1"
+checksum = "9af08a6ad0de147e04c8a991a2a0de85298058d98ad1cc1546e73bee66c3f3b6"
 dependencies = [
  "num-bigint",
 ]
@@ -190,7 +190,7 @@ dependencies = [
 
 [[package]]
 name = "inventor-core"
-version = "0.11.4"
+version = "0.11.5"
 dependencies = [
  "acis-core",
  "cfb",

@@ -378,15 +378,15 @@ wheels = [
 
 [[package]]
 name = "cq-acis"
-version = "0.4.2"
+version = "0.4.3"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/1a/24/804c0edc6d8b73db36c2d3406551ec1f6e638655f7855014634c21d4a983/cq_acis-0.4.2.tar.gz", hash = "sha256:a19cf8f1d9493d7ef1fc5516d83b988c44ac41d9db0d6874722c86ee30e8af11", size = 163975, upload-time = "2026-11-10T15:57:50.97Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/dd/3e/3b1d532fb4ab111fd5817c3b6120db0bdde7fce9749716a3d6d4e82dfc4f/cq_acis-0.4.3.tar.gz", hash = "sha256:741aba368ebe437d404d086927962606840f53cf4d338e377833edd16c2a8571", size = 171217, upload-time = "2026-11-29T07:14:33.997Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9e/7e/e7e4d65695eef5ec95a74f4ee94f3b1686f8d23573c303299cb73f4a39d5/cq_acis-0.4.2-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:e1e49a1458704fb1213fe6d9ac54781f2433ee9508c089e75c3aad65e321fbd1", size = 552619, upload-time = "2026-11-10T15:57:43.725Z" },
-    { url = "https://files.pythonhosted.org/packages/5e/fa/503d34cda2e0803f3441810173702a54e320d7424119a3a2c2403939e69c/cq_acis-0.4.2-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:11eb911571ebb5022151c44a8555db2e8c01aa5ec3363c637f304fa79f4531a6", size = 547644, upload-time = "2026-11-10T15:57:45.309Z" },
-    { url = "https://files.pythonhosted.org/packages/33/44/43859e6a94ad4d32eed239825f94c169e67d3db3274715ace3e528595463/cq_acis-0.4.2-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:fee50f2d95beba9ded62098293b45b548efdcc0c133a4b9f0c402f06631c8b08", size = 560048, upload-time = "2026-11-10T15:57:47.218Z" },
-    { url = "https://files.pythonhosted.org/packages/cb/c2/0b2282371eb5309a64b5c0cec20b992836b67be5bb1e3d5047b387234ddb/cq_acis-0.4.2-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:fbc5b5d970e05fc6b1c8aa0cefc75e5f7e871355ea72f36b320804ca052ec7c8", size = 587975, upload-time = "2026-11-10T15:57:48.474Z" },
-    { url = "https://files.pythonhosted.org/packages/58/41/f2571e675a4e527dc8aa6840ca3c9df916a195107d57376c4feecf4192e0/cq_acis-0.4.2-cp310-abi3-win_amd64.whl", hash = "sha256:e5f69beb1d16176f0878c32b252d9a70541794529e7d96fd8f421185a24c72c6", size = 504332, upload-time = "2026-11-10T15:57:49.739Z" },
+    { url = "https://files.pythonhosted.org/packages/7a/32/449f44f25359772b4fec24bdc6122c4847949c354a0c902556f4e974d4ca/cq_acis-0.4.3-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:8ef53bb8e31035c3a93471d92fbd8cab87ca88450e0ed43c2f4fb9a1cfdbfcea", size = 557308, upload-time = "2026-11-29T07:14:27.137Z" },
+    { url = "https://files.pythonhosted.org/packages/40/41/e8ed56952347ac87293c007d5c3c1559f921e560253152457a7b0d573127/cq_acis-0.4.3-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:9323a67f29d3695f8156e99c2baa00ee42adee0c1a65bf31d90f84d473aaac2d", size = 552269, upload-time = "2026-11-29T07:14:28.617Z" },
+    { url = "https://files.pythonhosted.org/packages/51/7a/52886ea42e6cebea2927224f9312ba9ac88bae6ada9c814d2dc33014800e/cq_acis-0.4.3-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:c09ee19e6e8668d6b1b285aecd7d99863684342a935d0bcb7572889f81ab2a7d", size = 564657, upload-time = "2026-11-29T07:14:29.787Z" },
+    { url = "https://files.pythonhosted.org/packages/ff/e7/f080fe3fcf9ec20def1bde17aaf1aac02b3b394154669edcd04e845b9979/cq_acis-0.4.3-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:1e14062c2000a0873c688a96e05ce937e77630d28ee7cdbbbc4361eeacb376b9", size = 592629, upload-time = "2026-11-29T07:14:31.186Z" },
+    { url = "https://files.pythonhosted.org/packages/96/05/2a31de746f4d039d9d31db1ac9843f7a8c629373c7eaaabaf7e77aa1ba69/cq_acis-0.4.3-cp310-abi3-win_amd64.whl", hash = "sha256:2a024a3917e8443a6f91dd9c1150bcae7a558002cb5e8a12bbb49eefeff4280e", size = 509082, upload-time = "2026-11-29T07:14:32.634Z" },
 ]
 
 [package.optional-dependencies]
@@ -667,10 +667,10 @@ viewer = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cq-acis", specifier = ">=0.4.2,<0.5" },
-    { name = "cq-acis", extras = ["cadquery"], marker = "extra == 'cadquery'", specifier = ">=0.4.2,<0.5" },
-    { name = "cq-acis", extras = ["cadquery"], marker = "extra == 'viewer'", specifier = ">=0.4.2,<0.5" },
-    { name = "cq-acis", extras = ["occt"], marker = "extra == 'occt'", specifier = ">=0.4.2,<0.5" },
+    { name = "cq-acis", specifier = ">=0.4.3,<0.5" },
+    { name = "cq-acis", extras = ["cadquery"], marker = "extra == 'cadquery'", specifier = ">=0.4.3,<0.5" },
+    { name = "cq-acis", extras = ["cadquery"], marker = "extra == 'viewer'", specifier = ">=0.4.3,<0.5" },
+    { name = "cq-acis", extras = ["occt"], marker = "extra == 'occt'", specifier = ">=0.4.3,<0.5" },
     { name = "jsonschema", marker = "extra == 'oracle'", specifier = ">=4.23,<5" },
     { name = "jsonschema", marker = "extra == 'validation'", specifier = ">=4.23,<5" },
     { name = "ocp-tessellate", marker = "extra == 'viewer'", specifier = "==3.5.1" },

@@ -297,27 +297,50 @@ fn observed_major_without_a_pinned_fixture_is_read_as_a_candidate_profile() {
         .iter()
         .all(|d| d.code != "candidate.profile_candidate"));
 
-    let candidate = read(&profiled(22, 22300), "a", &limits).unwrap();
-    let c = &candidate.summary.geometry.candidates[0];
-    assert_eq!(
-        c.profile_status, "candidate_stored_table",
-        "{:?}",
-        c.diagnostics
-    );
-    assert!(c
-        .diagnostics
-        .iter()
-        .any(|d| d.code == "candidate.profile_candidate"));
-    assert_eq!(candidate.summary.geometry.selection.status, "selected");
-    assert!(candidate.model.is_some());
+    // Majors on both sides of the footer change (23) are candidates.
+    for (major, save_version) in [
+        (21, 22200),
+        (22, 22300),
+        (24, 22500),
+        (27, 22800),
+        (29, 23000),
+    ] {
+        let candidate = read(&profiled(major, save_version), "a", &limits).unwrap();
+        let c = &candidate.summary.geometry.candidates[0];
+        assert_eq!(
+            c.profile_status, "candidate_stored_table",
+            "major {major}: {:?}",
+            c.diagnostics
+        );
+        assert!(c
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "candidate.profile_candidate"));
+        assert_eq!(candidate.summary.geometry.selection.status, "selected");
+        assert!(candidate.model.is_some(), "major {major}");
+        let carrier = c.carrier.as_ref().unwrap();
+        assert_eq!(
+            (carrier.segment_major, carrier.save_version),
+            (major, Some(save_version))
+        );
+    }
 
-    // The candidate pairs one major with one save version; nothing is extrapolated.
-    let mismatch = read(&profiled(22, 22600), "a", &limits).unwrap();
-    let c = &mismatch.summary.geometry.candidates[0];
-    assert_eq!(c.profile_status, "unsupported");
-    assert!(mismatch.model.is_none());
-    for major in [20, 21, 23, 24, 27, 29] {
-        let unseen = read(&profiled(major, 22600), "a", &limits).unwrap();
+    // A candidate pairs one major with one save version; nothing is extrapolated.
+    for (major, save_version) in [
+        (21, 22300),
+        (22, 22600),
+        (24, 22600),
+        (27, 22900),
+        (29, 23100),
+    ] {
+        let mismatch = read(&profiled(major, save_version), "a", &limits).unwrap();
+        let c = &mismatch.summary.geometry.candidates[0];
+        assert_eq!(c.profile_status, "unsupported", "major {major}");
+        assert!(mismatch.model.is_none(), "major {major}");
+    }
+    // Majors that no file has shown stay closed, whatever save version they carry.
+    for (major, save_version) in [(20, 22100), (23, 22400), (23, 22600)] {
+        let unseen = read(&profiled(major, save_version), "a", &limits).unwrap();
         assert!(unseen.model.is_none(), "major {major}");
         assert!(
             unseen.summary.geometry.candidates.is_empty(),

@@ -4,8 +4,8 @@ English | [日本語](releasing.ja.md)
 
 ## Dependency contract
 
-Rust requires `acis-core=0.4.2` and `acis-py-bridge=0.4.2`. Python requires
-`cq-acis>=0.4.2,<0.5` and shared model API 2. The Python floor may be a later
+Rust requires `acis-core=0.4.3` and `acis-py-bridge=0.4.3`. Python requires
+`cq-acis>=0.4.3,<0.5` and shared model API 2. The Python floor may be a later
 patch of the same minor line than the Rust pin, because conversion fixes ship in
 cq-acis without a model or bridge change; `scripts/check_dependencies.py` holds
 both values. Shape conversion is optional: the extras `cadquery` and `occt`
@@ -14,6 +14,11 @@ matching cq-acis. Dependencies must be published, and Cargo.lock must retain
 registry sources and checksums for both bridge and core. Results obtained with
 local path patches or unpublished wheels do not satisfy this requirement.
 This guide does not assert that a release has been published or that CI has passed.
+
+To move the shared dependency to a published patch release, run
+`python scripts/bump_acis.py X.Y.Z`. It rewrites the two Rust pins, the Python
+floor, the documents and scripts that name them, the three lock files and the
+Rust license notices together, and puts every file back if a step fails.
 
 The writer uses the semantic authoring API and JSON-spec fixes introduced in cq-acis 0.3.11, plus the ASM 23100 profiles added in 0.3.12 for Inventor 2026.
 Publish and verify acis-core, then its matching bridge and Python distribution,

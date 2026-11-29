@@ -71,7 +71,7 @@ B-spline fits stored in the files every face of both parts converts, and each
 fit is recorded as derived geometry. CTC02 converts as a whole part and is
 previewed with the stored-fit warning; FTC10 (2021) keeps two auxiliary
 face-only bodies, so its whole-part conversion and automatic 3D preview are
-still rejected. This gate requires cq-acis>=0.4.2,<0.5. The generated report
+still rejected. This gate requires cq-acis>=0.4.3,<0.5. The generated report
 records measured counts.
 
 See the [development guide](development.md) for standard reproduction steps and
