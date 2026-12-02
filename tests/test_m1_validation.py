@@ -25,7 +25,8 @@ def capture():
 class CorpusSplits(unittest.TestCase):
     def test_current_split_preserves_regressions_and_reserves_new_family(self):
         regression, holdout = load_manifest(split='regression'), load_manifest(split='holdout')
-        self.assertEqual(len(regression), 30)
+        self.assertEqual(len(regression), 32)
+        self.assertTrue({"first-5436-climbing", "frc-2019-stop-button"} <= {r["family_id"] for r in regression})
         self.assertEqual(len(holdout), 3)
         self.assertTrue({r['family_id'] for r in regression}.isdisjoint(r['family_id'] for r in holdout))
 

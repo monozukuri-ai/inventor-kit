@@ -338,13 +338,26 @@ fn observed_major_without_a_pinned_fixture_is_read_as_a_candidate_profile() {
         assert_eq!(c.profile_status, "unsupported", "major {major}");
         assert!(mismatch.model.is_none(), "major {major}");
     }
-    // Majors that no file has shown stay closed, whatever save version they carry.
-    for (major, save_version) in [(20, 22100), (23, 22400), (23, 22600)] {
-        let unseen = read(&profiled(major, save_version), "a", &limits).unwrap();
-        assert!(unseen.model.is_none(), "major {major}");
-        assert!(
-            unseen.summary.geometry.candidates.is_empty(),
-            "major {major}"
+    for (major, version) in [(20, 22100), (23, 22400)] {
+        let doc = read(&profiled(major, version), "saved", &limits).unwrap();
+        assert!(doc.model.is_some());
+        assert_eq!(
+            doc.summary.geometry.candidates[0].profile_status,
+            "supported_stored_table"
         );
+        assert_eq!(
+            doc.model.unwrap().metadata().save_version,
+            Some(version.into())
+        );
+    }
+    for (major, version) in [
+        (20, 22400),
+        (23, 22100),
+        (23, 22600),
+        (18, 22100),
+        (32, 22400),
+    ] {
+        let doc = read(&profiled(major, version), "mismatch", &limits).unwrap();
+        assert!(doc.model.is_none());
     }
 }

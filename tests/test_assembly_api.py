@@ -209,11 +209,14 @@ class AssemblyAPI(unittest.TestCase):
         self.assertTrue(graph.summary['diagnostics'])
         self.assertFalse(graph.complete)
 
-    def test_holdout_is_profile_gated_without_tuning(self):
-        doc = ik.inspect_assembly_file(PUBLIC / 'm5-holdout/wing_assembly.iam')
-        self.assertEqual(doc.status, 'unavailable')
-        self.assertTrue(any('unsupported UFRx schema/section profile' in d['message'] for d in doc.diagnostics))
-        self.assertFalse(doc.occurrences)
+    def test_2021_wing_preserves_placements_when_parts_are_missing(self):
+        path = PUBLIC / 'm5-holdout/wing_assembly.iam'
+        doc = ik.inspect_assembly_file(path)
+        self.assertEqual(doc.status, 'decoded_subset')
+        self.assertEqual([c['kind'] for c in doc.constraints], ['mate'] * 4)
+        self.assertEqual(len(doc.occurrences), 3)
+        self.assertTrue(all(o.local_transform_mm is not None for o in doc.occurrences))
+        self.assertTrue(all(i.resolution == 'missing' for i in ik.read_assembly_file(path).instances))
 
     def test_metadata_and_resolver_do_not_import_geometry(self):
         code = '''import sys

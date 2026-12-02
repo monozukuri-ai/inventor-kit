@@ -47,6 +47,11 @@ class AssemblyDocument:
         return tuple(self.summary["ufrx"]["references"])
 
     @property
+    def constraints(self) -> tuple[dict, ...]:
+        """Saved schema-12 assembly constraints and their target records."""
+        return tuple(self.summary["constraints"])
+
+    @property
     def stored_occurrences(self) -> tuple[dict, ...]:
         """UFRx headers/properties with tags and spans; their semantics are unknown."""
         return tuple(self.summary["ufrx"]["occurrences"])

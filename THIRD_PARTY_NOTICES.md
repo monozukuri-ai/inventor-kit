@@ -10,20 +10,28 @@ collective attribution has not been established; it is retained rather than
 reassigned. The new license notice identifies UnRobotics Inc. as licensor,
 not as the asserted owner of all existing contributions.
 
-The separate cq-acis crates are dependencies, not part of this relicensing.
+The cq-acis dependencies and the adapted SAB decoder retain their MIT terms.
 No additional rights in third-party code, data, trademarks or patent claims
 are created by an inventor-kit commercial agreement.
 
 ## Format and implementation references
+
+- Saved IPT history and schema-12 IAM layout handling adapt the Rust readers
+  in [solidcraft-inventor-import](https://github.com/patrickiel/solidcraft-inventor-import/tree/bf719b8e0a56e14b1f8ae6624322b7f0ccf75196/crates/inventor-core/src).
+  Copyright (c) 2026 Patrick Demichiel. The selected MIT license is reproduced
+  in `licenses/solidcraft-inventor-import-MIT.txt`.
+- `inventor-core/src/sab_legacy` adapts the SAB and explicit-spline decoder
+  from [acis-core at 90a670f](https://github.com/monozukuri-ai/cq-acis/tree/90a670f9ec6ce3726ff77b3c5b221f9fcbdfccfb/crates/acis-core/src)
+  for ASM 22100 and 22400. Copyright (c) 2026 cq-acis
+  contributors. Its MIT notice is in `licenses/cq-acis-MIT.txt`.
 
 - cadmpeg project, commit `faa73bfdaa29a7b4fb5c6998c1bdedfec8fac9d7`:
   https://github.com/cadmpeg/cadmpeg/tree/faa73bfdaa29a7b4fb5c6998c1bdedfec8fac9d7
   RSe registry/meta tables/record trailers and typed carrier selection were
   implemented using its format notes and Apache-2.0 reference source.
   The UFRx/AmDc/AmGraphics reader also uses its external_reference.rs and
-  assembly.rs as layout references. The independently written reader admits only
-  the observed major-31 profile, whose additional fields differ from those
-  reference files' synthetic fixtures. Filesystem resolution and graph expansion
+  assembly.rs as layout references. The observed schema-15 profiles have
+  additional fields compared with the reference files' synthetic fixtures. Filesystem resolution and graph expansion
   are implemented here. No GPL InventorLoader code is incorporated.
   The ASM format notes are CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/).
   The license text is preserved in `licenses/CC-BY-4.0.txt`.

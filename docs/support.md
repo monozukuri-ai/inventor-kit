@@ -12,10 +12,10 @@ particular host or successful CI on each operating system.
 | Area | Validated scope | Unsupported or unverified |
 | --- | --- | --- |
 | IPT / IAM / IDW / IPN | CFB, OLE properties with resource limits, and selected thumbnails | Drawing, feature, and PMI semantics |
-| Saved IPT geometry | Validated structures for RSeDb schema 31, Meta 8, and PmBRep major 19 / 25 / 26 / 28 / 30 / 31. Candidates: major 21 / 22 / 24 / 27 / 29 (see below) | Extrapolation to adjacent versions or unknown layouts |
-| Kernel | Observed SAB save versions 22000 / 22600 / 22700 / 22900 / 23100 / 23200, and 22200 / 22300 / 22500 / 22800 / 23000 for the candidate majors; zlib / zstd | All entities in each version; history reevaluation |
+| Saved IPT geometry | Validated structures for RSeDb schema 31, Meta 8, and PmBRep major 19 / 20 / 23 / 25 / 26 / 28 / 30 / 31. Candidates: major 21 / 22 / 24 / 27 / 29 (see below) | Extrapolation to adjacent versions or unknown layouts |
+| Kernel | Observed SAB save versions 22000 / 22100 / 22400 / 22600 / 22700 / 22900 / 23100 / 23200, and 22200 / 22300 / 22500 / 22800 / 23000 for the candidate majors; zlib / zstd | All entities in each version; history reevaluation |
 | Geometry output | Analytic surfaces and limited NURBS, trims, and tolerance data; B-spline fits stored in the file for procedural curves and surfaces, as derived geometry with a warning | Approximations computed by this library; procedural geometry without a stored fit (helical threads) |
-| IAM | UFRx schema 15 / save major 31 with a fixed section-version sequence; saved references and placements | `.ipj` resolution, constraint solving, native colors |
+| IAM | UFRx schema 12 (major 21 / 25) and 15 (30 / 31), saved references and placements. Schema 12 also exposes mate, flush and insert records | `.ipj` resolution, constraint solving, native colors |
 | State | Saved candidates, provenance, diagnostics, and explicit unverified status | Determining the current Model State, visibility, or substitution state |
 | STEP | XDE roundtrip checks for hierarchy, names, rigid placements, part RGB, and geometry metrics | Independent comparison against native Inventor state or colors |
 
@@ -26,8 +26,18 @@ with `profile_status == "candidate_stored_table"` and the warning
 `supported_stored_table`. A candidate pairs one major with one SAB save version:
 21 with 22200, 22 with 22300, 24 with 22500, 27 with 22800 and 29 with 23000.
 Majors 21 and 24 are read from the public parts of the vise and rim drawing
-sets; those parts are not yet entries of the regression manifest. Majors 20 and
-23 have not been observed and remain unsupported, as do other unlisted majors.
+sets; those parts are not yet entries of the regression manifest. Majors 20 and 23 have SHA-256-pinned download-only fixtures in the regression manifest.
+
+Use `inspect_part_history_file(path)` or `python -m inventor_kit --history part.ipt` to read
+saved numeric parameters, sketch coordinates (cm), transforms, dimensions and
+feature records. `history_tree.roots` and each entry's `owner_node` and
+`child_nodes` give the ordered tree, including the end-of-part marker.
+Extrusions expose the sketch, operation, distance parameter and extent fields
+when their stored types match. A raw reference retains its flag bit. Node IDs
+are one-based within the segment. Parameter values use the saved units.
+`inspect_assembly_file(path).constraints` and `--assembly-records` expose
+saved constraint parameters, target geometry and occurrence paths. The reader
+does not solve constraints or rebuild editable features.
 
 The complete IAM section-version sequence is recorded in the capabilities JSON.
 Acceptance requires header, index, and record structure validation in addition

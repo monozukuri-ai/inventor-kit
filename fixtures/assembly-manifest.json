@@ -140,6 +140,7 @@
     "bytes": 137216,
     "sha256": "6b8dba751ca62de7d97d79940b043d82ee7d7c64edd5432e3227cd4f14d93cb2",
     "family_id": "epfl-iisr",
+    "assembly_evaluation": "Former M5 holdout, now a schema-12 reader regression case.",
     "split": "holdout",
     "license_notice": "Download-only fixture. Repository MIT notice is not an audit of CAD asset rights."
   }

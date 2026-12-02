@@ -5,6 +5,13 @@ Release notes of published versions are in [docs](docs/README.md)
 
 ## Unreleased
 
+- Read saved 2016 and 2019 IPT B-reps (ASM 22100 and 22400).
+- Add `inspect_part_history_file` and `--history` for stored numeric parameters,
+  2D sketches, ordered browser entries and extrusion properties.
+- Read saved references and placements in the observed 2017 and 2021 IAM
+  section profiles. `AssemblyDocument.constraints` and `--assembly-records`
+  expose saved constraint targets and parameters.
+
 - Hole notes, sets of chained and ordinate dimensions, notes with leaders,
   frames and tables that a sheet stores as annotation nodes of its own are
   displayed. Each owns one local display and frames with the shared local or

@@ -97,6 +97,8 @@ def main(argv=None):
     parser = Parser(description="Inspect saved Inventor parts, assemblies and drawings")
     parser.add_argument("paths", nargs="+")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--history", action="store_true", help="Read saved IPT parameters, sketches and browser history")
+    mode.add_argument("--assembly-records", action="store_true", help="List saved IAM occurrences, placements and constraints")
     mode.add_argument("--metadata-only", action="store_true")
     mode.add_argument("--list-candidates", action="store_true")
     mode.add_argument("--list-bodies", action="store_true", help="Report every saved body's conversion result")
@@ -120,7 +122,7 @@ def main(argv=None):
     parser.add_argument("--timeout", type=float, default=120, help="Seconds per input, including native conversion")
     args = parser.parse_args(argv)
     drawing = bool(args.list_sheets or args.drawing_report or args.svg)
-    if drawing and (args.metadata_only or args.list_candidates or args.list_bodies or args.convert or args.step or args.output_dir
+    if drawing and (args.history or args.assembly_records or args.metadata_only or args.list_candidates or args.list_bodies or args.convert or args.step or args.output_dir
                     or args.candidate_id or args.body_id or args.search_root or args.allow_unverified_state or args.require_current_state):
         parser.error('Drawing options cannot be combined with metadata, IPT/IAM or STEP options')
     if not drawing and (args.sheet_id or args.drawing_details):
@@ -137,7 +139,7 @@ def main(argv=None):
         parser.error("--step accepts one input; use --output-dir for batches")
     if (args.body_id or args.candidate_id) and len(args.paths) != 1:
         parser.error("Candidate and body IDs are tied to one input")
-    inspection = args.metadata_only or args.list_candidates
+    inspection = args.metadata_only or args.list_candidates or args.history or args.assembly_records
     if inspection and (args.step or args.output_dir or args.candidate_id or args.body_id or
                        args.require_current_state or args.allow_partial or args.allow_unverified_state or args.search_root):
         parser.error("Geometry and assembly options cannot be combined with metadata/candidate inspection")
@@ -165,7 +167,7 @@ def main(argv=None):
     legacy = len(paths) == 1 and not (drawing or args.convert or args.list_bodies or args.body_id or args.output_dir
         or args.jsonl or args.report or args.allow_partial or args.allow_unverified_state or args.search_root)
     for path, output_path in zip(paths, outputs):
-        request = dict(path=str(path), operation='drawing' if drawing else "convert" if converting else "inspect",
+        request = dict(path=str(path), operation='history' if args.history else 'assembly_records' if args.assembly_records else 'drawing' if drawing else "convert" if converting else "inspect",
                        metadata_only=args.metadata_only, list_candidates=args.list_candidates,
                        list_bodies=args.list_bodies, candidate_id=args.candidate_id,
                        require_current_state=args.require_current_state, body_ids=args.body_id,
@@ -192,6 +194,6 @@ def main(argv=None):
             print(f"Could not write report: {error}", file=sys.stderr)
             return 1
     statuses = {r["status"] for r in results}
-    if legacy and not converting and "document" in results[0]:
+    if legacy and not (converting or args.history or args.assembly_records) and "document" in results[0]:
         return 0  # Original inspect CLI reports state/profile refusal in its summary.
     return 1 if "error" in statuses else 3 if "unsupported" in statuses else 2 if "partial" in statuses else 0

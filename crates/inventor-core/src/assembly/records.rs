@@ -42,7 +42,9 @@ pub struct Identity {
     pub header_id: u16,
     pub next_reference: u32,
     pub flags: u32,
-    pub header_extension: u32,
+    pub header_extension: Option<u32>,
+    pub occurrence_flags: Option<u32>,
+    pub occurrence_flags_source: Option<SourceSpan>,
     pub owner_reference: u32,
     pub node_index: u32,
     pub state: [i32; 2],
@@ -76,7 +78,9 @@ fn identity(data: &[u8], evidence: Evidence, max: usize) -> Result<Identity> {
     let header_id = r.u16()?;
     let next_reference = r.u32()?;
     let flags = r.u32()?;
-    let header_extension = r.u32()?;
+    let header_extension = (evidence.segment_major >= 28)
+        .then(|| r.u32())
+        .transpose()?;
     let owner_reference = r.u32()?;
     let node_index = r.u32()?;
     let state = [r.u32()? as i32, r.u32()? as i32];
@@ -109,6 +113,8 @@ fn identity(data: &[u8], evidence: Evidence, max: usize) -> Result<Identity> {
         next_reference,
         flags,
         header_extension,
+        occurrence_flags: None,
+        occurrence_flags_source: None,
         owner_reference,
         node_index,
         state,
@@ -179,12 +185,21 @@ fn placement(data: &[u8], evidence: Evidence) -> Result<Placement> {
     })
 }
 
+pub(super) struct SavedRecords {
+    pub identities: Vec<Identity>,
+    pub placements: Vec<Placement>,
+    pub names: HashMap<u32, Option<String>>,
+    pub constraints: Vec<super::Constraint>,
+    pub constraint_status: &'static str,
+}
+
 pub(super) fn scan(
     file: &mut cfb::CompoundFile<Cursor<&[u8]>>,
     summary: &Summary,
     limits: &Limits,
     diagnostics: &mut Vec<Diagnostic>,
-) -> Result<(Vec<Identity>, Vec<Placement>)> {
+    major: Option<u8>,
+) -> Result<SavedRecords> {
     if summary.document.databases.len() != 1 || summary.document.databases[0].schema != Some(31) {
         return Err(Error(
             "assembly requires one schema-31 database; binding is unresolved".into(),
@@ -228,16 +243,29 @@ pub(super) fn scan(
             )),
         }
     }
-    let mut identities = vec![];
-    let mut placements = vec![];
+    let legacy = matches!(major, Some(21 | 25));
+    let mut result = SavedRecords {
+        identities: vec![],
+        placements: vec![],
+        names: HashMap::new(),
+        constraints: vec![],
+        constraint_status: if legacy {
+            "unavailable"
+        } else {
+            "unsupported_profile"
+        },
+    };
+
     let mut expanded_budget = limits.max_total_inflated_bytes;
     let mut record_budget = limits.max_records;
-    for reg in registry
-        .iter()
-        .filter(|r| matches!(r.kind.as_str(), "AmDcSegmentType" | "AmGRxSegmentType"))
-    {
-        let result: Result<()> = (|| {
-            if !matches!(reg.major, 30 | 31) {
+    for reg in registry.iter().filter(|r| {
+        matches!(r.kind.as_str(), "AmDcSegmentType" | "AmGRxSegmentType")
+            || (legacy && r.kind == "AmBRxSegmentType")
+    }) {
+        let segment_result: Result<()> = (|| {
+            if !matches!(reg.major, 21 | 25 | 30 | 31)
+                || (legacy || matches!(reg.major, 21 | 25)) && major != Some(reg.major)
+            {
                 return Err(Error("unsupported assembly segment major".into()));
             }
             let matches = owners
@@ -273,7 +301,40 @@ pub(super) fn scan(
             let (expanded, _) =
                 rse::inflate(compressed, limits.max_inflated_bytes.min(expanded_budget))?;
             expanded_budget -= expanded.len();
-            for record in rse::records(&expanded, &meta, reg.major)? {
+            let table = rse::record_table(&expanded, &meta, reg.major, &mut record_budget, false)?;
+            let seg = crate::saved_segment::SavedSegment {
+                major: reg.major,
+                path: path.clone(),
+                body: expanded,
+                records: table.records,
+            };
+            if reg.kind == "AmDcSegmentType" && matches!(reg.major, 21 | 25) {
+                let start = diagnostics.len();
+                super::constraints::observe(
+                    &seg,
+                    &summary.source_id,
+                    &mut record_budget,
+                    &mut result.constraints,
+                    diagnostics,
+                );
+                result.constraint_status = if diagnostics.len() == start {
+                    "decoded_subset"
+                } else {
+                    "partial"
+                };
+            }
+            for record in &seg.records {
+                if reg.kind == "AmBRxSegmentType"
+                    && guid(&record.kind) == "767a2031-11d2-3d0d-6000-edac129487b0"
+                {
+                    if let Some((id, name)) = browser_name(seg.data(record)) {
+                        result
+                            .names
+                            .entry(id)
+                            .and_modify(|e| *e = None)
+                            .or_insert(Some(name));
+                    }
+                }
                 let is_dc = reg.kind == "AmDcSegmentType" && record.kind == DC;
                 let is_gr = reg.kind == "AmGRxSegmentType" && matches!(record.kind, GR | GR_B9);
                 if !is_dc && !is_gr {
@@ -296,11 +357,33 @@ pub(super) fn scan(
                         bytes.len(),
                     ),
                 };
-                let data = &expanded[record.start..record.end];
+                let data = seg.data(record);
                 let decoded = if is_dc {
-                    identity(data, evidence, limits.max_records).map(|r| identities.push(r))
+                    identity(data, evidence, limits.max_records).map(|mut component| {
+                        if legacy {
+                            // The last list item before the box reference names the occurrence.
+                            let target = component
+                                .related_references
+                                .last()
+                                .and_then(|id| seg.get(*id))
+                                .filter(|t| {
+                                    guid(&t.kind) == "90874d61-11d0-d1f8-0008-cabc0663dc09"
+                                });
+                            if let Some((node, flags)) =
+                                target.and_then(|t| Some((t, seg.data(t).get(10..14)?)))
+                            {
+                                component.occurrence_flags =
+                                    Some(u32::from_le_bytes(flags.try_into().unwrap()));
+                                let mut span = seg.span(&summary.source_id, node);
+                                span.start_offset += 10;
+                                span.end_offset = span.start_offset + 4;
+                                component.occurrence_flags_source = Some(span);
+                            }
+                        }
+                        result.identities.push(component);
+                    })
                 } else {
-                    placement(data, evidence).map(|r| placements.push(r))
+                    placement(data, evidence).map(|r| result.placements.push(r))
                 };
                 if let Err(e) = decoded {
                     let mut d = Diagnostic::new(
@@ -315,7 +398,7 @@ pub(super) fn scan(
             }
             Ok(())
         })();
-        if let Err(e) = result {
+        if let Err(e) = segment_result {
             diagnostics.push(Diagnostic::new(
                 "assembly.segment_unavailable",
                 "warning",
@@ -329,7 +412,7 @@ pub(super) fn scan(
             ));
         }
     }
-    Ok((identities, placements))
+    Ok(result)
 }
 
 fn unique<T>(items: &[T], key: impl Fn(&T) -> u32) -> HashMap<u32, &T> {
@@ -386,7 +469,13 @@ pub(super) fn join(
             occurrence_id: source.occurrence_id,
             reference_id: source.reference_id,
             name: source.title.clone(),
-            suppressed: reference.map(|r| r.state[0] & 0x2000 != 0),
+            suppressed: if doc.ufrx.schema == Some(12) {
+                identity
+                    .and_then(|i| i.occurrence_flags)
+                    .map(|f| f & 0x100 != 0)
+            } else {
+                reference.map(|r| r.state[0] & 0x2000 != 0)
+            },
             visible: None,
             substitute: None,
             status: if status == "resolved" && transform.is_none() {
@@ -448,4 +537,35 @@ pub(super) fn join(
     for (code, message, source) in issues {
         doc.issue(code, message, source);
     }
+}
+
+/// Length-prefixed UTF-16 field ending at a known field boundary.
+fn text_before(bytes: &[u8], end: usize) -> Option<(String, usize)> {
+    for len in 1..=600.min(end.saturating_sub(4) / 2) {
+        let start = end - 4 - len * 2;
+        if bytes.get(start..start + 4) != Some(&(len as u32).to_le_bytes()) {
+            continue;
+        }
+        let value = Reader::new(bytes.get(start..end)?).utf16().ok()?;
+        if !value.contains('\0') {
+            return Some((value, start));
+        }
+    }
+    None
+}
+
+fn browser_name(bytes: &[u8]) -> Option<(u32, String)> {
+    if !bytes.ends_with(b"\x03\0\0\0B\0R\0x\0\x01\0") {
+        return None;
+    }
+    let at = bytes.len().checked_sub(16)?;
+    let id = u32::from_le_bytes(bytes[at..at + 4].try_into().ok()?);
+    for gap in [7, 11] {
+        if let Some((class, start)) = at.checked_sub(gap).and_then(|end| text_before(bytes, end)) {
+            if matches!(class.as_str(), "AmPartInstEntry" | "AmAssmInstEntry") {
+                return text_before(bytes, start).map(|(name, _)| (id, name));
+            }
+        }
+    }
+    None
 }

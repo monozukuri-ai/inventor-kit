@@ -10,10 +10,10 @@ IDWには別途[保存2D要素の実験表示](drawing.ja.md)があります。�
 | 対象 | 確認済みの範囲 | 未対応・未検証 |
 | --- | --- | --- |
 | IPT / IAM / IDW / IPN | CFB、上限付き OLE プロパティ、限定サムネイル | 図面、フィーチャ、PMI の意味解析 |
-| IPT 保存形状 | RSeDb schema 31、Meta 8、PmBRep major 19 / 25 / 26 / 28 / 30 / 31 の検証済み構造。候補: major 21 / 22 / 24 / 27 / 29（下記） | 隣接版や未知レイアウトへの外挿 |
-| カーネル | 観測した SAB save version 22000 / 22600 / 22700 / 22900 / 23100 / 23200、候補 major の 22200 / 22300 / 22500 / 22800 / 23000、zlib / zstd | 各版の全エンティティ、履歴再評価 |
+| IPT 保存形状 | RSeDb schema 31、Meta 8、PmBRep major 19 / 20 / 23 / 25 / 26 / 28 / 30 / 31 の検証済み構造。候補: major 21 / 22 / 24 / 27 / 29（下記） | 隣接版や未知レイアウトへの外挿 |
+| カーネル | 観測した SAB save version 22000 / 22100 / 22400 / 22600 / 22700 / 22900 / 23100 / 23200、候補 major の 22200 / 22300 / 22500 / 22800 / 23000、zlib / zstd | 各版の全エンティティ、履歴再評価 |
 | 形状出力 | 解析曲面と限定 NURBS・トリム・トレラント情報。手続き的な曲線・曲面と一緒に保存された B-spline 近似（派生形状、警告つき） | このライブラリが計算する近似、保存された近似のない手続き的形状（ねじ山のらせん） |
-| IAM | UFRx schema 15 / save major 31 と固定 section-version 列、保存参照・配置 | `.ipj` 解決、拘束ソルバー、native 色 |
+| IAM | UFRx schema 12（major 21 / 25）と15（30 / 31）の保存参照・配置。schema 12ではメイト・フラッシュ・挿入拘束も取得可能 | `.ipj` 解決、拘束ソルバー、native 色 |
 | 状態 | 保存候補・出典・診断、明示的な未検証状態 | 現在の Model State、非表示・代替状態の確定 |
 | STEP | XDE 再読込による階層・名前・剛体配置・部品 RGB・形状量の往復 | Inventor native 状態・色の独立比較 |
 
@@ -23,8 +23,15 @@ IDWには別途[保存2D要素の実験表示](drawing.ja.md)があります。�
 `supported_stored_table` です。候補は major と SAB save version の一組に限ります。
 21 と 22200、22 と 22300、24 と 22500、27 と 22800、29 と 23000 です。major 21 と 24 は、
 バイスとリムの図面セットに含まれる公開の部品で読んでいます（回帰用の manifest にはまだ
-入れていません）。major 20・23 は観測していないので未対応のままで、それ以外の未掲載の
-major も同じです。
+入れていません）。major 20・23 は SHA-256 を固定した公開 IPT で回帰検証します。
+
+`inspect_part_history_file(path)` または `python -m inventor_kit --history part.ipt` で数値パラメータ、
+2D スケッチの座標（cm）・配置・寸法、フィーチャーを取得できます。
+`history_tree.roots` がルート、各項目の `owner_node` と `child_nodes` が保存順の親子関係です。
+End-of-Part も保持します。押し出しでは元スケッチ、操作、距離パラメータ、範囲の保存値を取得できます。
+ノード番号はセグメント内の1始まり、元参照にはフラグビットも含まれます。数値パラメータは保存単位です。
+IAM の拘束は `inspect_assembly_file(path).constraints` または `--assembly-records` で取得できます。
+拘束パラメータ、対象ジオメトリと occurrence パスを読み取ります。再求解・編集履歴の再構築は対象外です。
 
 IAM の完全な section-version 列は capabilities JSON に保持します。
 版番号だけで受け入れず、ヘッダー・索引・レコード構造も検証します。

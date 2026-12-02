@@ -19,6 +19,10 @@ IAM → 保存参照・配置 → ローカル部品解決 → CadQuery Assembly
 IDW を Viewer で開くと、保存済みのシートを表示できます。シート単位で SVG に書き出すこともできます。
 図面は実験的な部分対応で、実寸精度と Inventor 表示との一致は未検証です。詳しくは[図面ガイド](docs/drawing.ja.md)を参照してください。
 
+IPTの数値パラメータ、スケッチ、保存順の履歴ツリーは
+`python -m inventor_kit --history part.ipt` で取得できます。
+IAMの保存配置と対応する拘束は `--assembly-records model.iam` で確認できます。[対応範囲](docs/support.ja.md)
+
 ## インストール
 
 Python 3.11 以降、`cq-acis>=0.4.3,<0.5`、共通モデル API 2 を使用します。

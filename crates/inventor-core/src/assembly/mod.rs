@@ -1,6 +1,8 @@
 //! Bounded saved IAM structure. UFRx/AmDc/AmGraphics layout observations:
 //! cadmpeg faa73bf (Apache-2.0); see THIRD_PARTY_NOTICES.md.
 //! Saved graphics placement is not proof of the current Inventor Model State.
+mod constraints;
+pub use constraints::Constraint;
 mod matrix;
 mod records;
 mod resolve;
@@ -56,6 +58,8 @@ pub struct AssemblyDocument {
     pub current_state: String,
     pub ufrx: UfrxDocument,
     pub occurrences: Vec<Occurrence>,
+    pub constraints: Vec<Constraint>,
+    pub constraint_status: &'static str,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -77,6 +81,8 @@ pub fn inspect(data: &[u8], source_id: &str, limits: &Limits) -> Result<Assembly
         current_state: "unverified".into(),
         ufrx: UfrxDocument::default(),
         occurrences: vec![],
+        constraints: vec![],
+        constraint_status: "unavailable",
         diagnostics: vec![],
     };
     if !matches!(doc.kind.as_str(), "part" | "assembly")
@@ -119,8 +125,23 @@ pub fn inspect(data: &[u8], source_id: &str, limits: &Limits) -> Result<Assembly
         Err(e) => doc.issue("assembly.ufrx_unavailable", e.to_string(), None),
     }
     if doc.kind == "assembly" && doc.ufrx.status == "decoded_subset" {
-        match records::scan(&mut file, summary, limits, &mut doc.diagnostics) {
-            Ok((identities, placements)) => records::join(&mut doc, identities, placements),
+        match records::scan(
+            &mut file,
+            summary,
+            limits,
+            &mut doc.diagnostics,
+            doc.ufrx.save_version.map(|v| v[2]),
+        ) {
+            Ok(mut records) => {
+                records::join(&mut doc, records.identities, records.placements);
+                doc.constraints = records.constraints;
+                doc.constraint_status = records.constraint_status;
+                for occurrence in &mut doc.occurrences {
+                    if let Some(Some(name)) = records.names.remove(&occurrence.occurrence_id) {
+                        occurrence.name = Some(name);
+                    }
+                }
+            }
             Err(e) => doc.issue("assembly.records_unavailable", e.to_string(), None),
         }
     }

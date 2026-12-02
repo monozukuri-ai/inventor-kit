@@ -117,6 +117,16 @@ def read_file(path: str | Path, *, candidate_id: str | None = None, require_curr
                 require_current_state=require_current_state, limits=limits)
 
 
+def inspect_part_history(data: bytes, *, source_id: str = "inventor-input", limits: Limits | None = None) -> dict:
+    """Read saved parameter values, sketch records and ordered browser labels."""
+    return json.loads(_inventor.inspect_part_history(data, source_id, _encoded_limits(limits)))
+
+
+def inspect_part_history_file(path: str | Path, *, limits: Limits | None = None) -> dict:
+    path = Path(path)
+    return inspect_part_history(_file_bytes(path, limits), source_id=str(path), limits=limits)
+
+
 def inspect_file(path: str | Path, *, include_candidates: bool = False, limits: Limits | None = None) -> InventorDocument:
     path = Path(path)
     return inspect(_file_bytes(path, limits), source_id=str(path), include_candidates=include_candidates, limits=limits)
@@ -134,5 +144,5 @@ __all__ = ["PartBuilder", "PartWriteReport", "PartWriteError", "new_part",
            "KernelCandidate", "SegmentInventory", "read", "read_file", "inspect", "inspect_file",
            "AssemblyDocument", "SavedOccurrence", "AssemblyDefinition", "AssemblyInstance", "InventorAssembly",
            "FileSystemResolver", "AssemblyConversion", "AssemblyConversionError", "AssemblyOmission",
-           "inspect_assembly", "inspect_assembly_file", "read_assembly_file",
+           "inspect_part_history", "inspect_part_history_file", "inspect_assembly", "inspect_assembly_file", "read_assembly_file",
            "DrawingDocument", "DrawingSheet", "DrawingView", "DrawingItem", "DrawingImage", "DrawingDisplayError", "DrawingLimits", "SheetDisplay", "read_drawing", "read_drawing_file"]

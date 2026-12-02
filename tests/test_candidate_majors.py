@@ -35,10 +35,10 @@ class CandidateMajors(unittest.TestCase):
 
     def test_capabilities_list_the_candidate_pairs(self):
         geometry = ik.capabilities()['part_geometry']
-        self.assertEqual(geometry['segment_majors'], [19, 25, 26, 28, 30, 31])
+        self.assertEqual(geometry['segment_majors'], [19, 20, 23, 25, 26, 28, 30, 31])
         self.assertEqual(geometry['candidate_segment_majors'], [21, 22, 24, 27, 29])
         self.assertEqual(geometry['observed_sab_save_versions'],
-                         [22000, 22200, 22300, 22500, 22600, 22700, 22800, 22900, 23000, 23100,
+                         [22000, 22100, 22200, 22300, 22400, 22500, 22600, 22700, 22800, 22900, 23000, 23100,
                           23200])
 
     def test_vise_parts_are_major_21_with_save_version_22200(self):

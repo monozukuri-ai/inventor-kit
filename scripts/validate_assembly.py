@@ -1,4 +1,4 @@
-"""Pinned native assembly regression and frozen-profile holdout; no vendor oracle claim."""
+"""Pinned native assembly regression; no vendor oracle claim."""
 import argparse
 import hashlib
 import json
@@ -53,8 +53,9 @@ def validate(fixtures):
             case['step_roundtrip'] = dict(status='not_exported', reason='no converted parts')
         cases.append(case)
     holdout = ik.inspect_assembly_file(fixtures / 'm5-holdout/wing_assembly.iam')
-    if holdout.status != 'unavailable' or holdout.occurrences:
-        raise AssertionError('Frozen unsupported-profile holdout changed; review support before changing this gate')
+    if (holdout.status != 'decoded_subset' or len(holdout.occurrences) != 3
+            or [c['kind'] for c in holdout.constraints] != ['mate'] * 4):
+        raise AssertionError('2021 wing saved placement/constraint regression')
     locked = tomllib.loads((ROOT / 'Cargo.lock').read_text())['package']
     shared_versions = {p['name']: p['version'] for p in locked
                        if p['name'] in {'acis-core', 'acis-py-bridge'}}
@@ -67,7 +68,8 @@ def validate(fixtures):
                 fixtures=len(manifest), native_cases=cases,
                 holdout=dict(file='wing_assembly.iam', source_sha256=holdout.summary['source_sha256'],
                              schema=holdout.summary['ufrx']['schema'], sections=holdout.summary['ufrx']['sections'],
-                             status=holdout.status, diagnostics=holdout.diagnostics, used_for_tuning=False),
+                             status=holdout.status, diagnostics=holdout.diagnostics, used_for_tuning=True, occurrence_count=len(holdout.occurrences),
+                             constraint_count=len(holdout.constraints)),
                 regression_passed=True,
                 vendor_comparison=dict(status='not_collected', multilevel_packaged_assembly=False,
                                        current_state=False, world_transform=False, bbox=False),

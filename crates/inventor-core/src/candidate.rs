@@ -145,9 +145,14 @@ fn warning(code: &str, message: impl Into<String>, source: Option<SourceSpan>) -
 /// candidate (framed like its observed neighbours, no pinned fixture), or none.
 fn profile(major: u8, version: u32) -> &'static str {
     match (major, version) {
-        (19, 22000) | (25, 22600) | (26, 22700) | (28, 22900) | (30, 23100) | (31, 23200) => {
-            "supported_stored_table"
-        }
+        (20, 22100)
+        | (23, 22400)
+        | (19, 22000)
+        | (25, 22600)
+        | (26, 22700)
+        | (28, 22900)
+        | (30, 23100)
+        | (31, 23200) => "supported_stored_table",
         (21, 22200) | (22, 22300) | (24, 22500) | (27, 22800) | (29, 23000) => {
             "candidate_stored_table"
         }
@@ -320,10 +325,7 @@ pub(crate) fn scan(
                 entry.status = "identity_only";
                 return Ok(());
             }
-            if !matches!(
-                reg.major,
-                19 | 21 | 22 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-            ) {
+            if !matches!(reg.major, 19..=31) {
                 entry.status = "unsupported";
                 return Err(Error(format!(
                     "unsupported PmBRep segment major {}",
@@ -446,7 +448,12 @@ pub(crate) fn scan(
                             max_records: record_budget,
                             ..Default::default()
                         };
-                        match parse_sab(&kernel, &carrier.source_id, &sab_limits) {
+                        let decoder = if matches!(reg.major, 20 | 23) {
+                            crate::sab_legacy::parse_sab
+                        } else {
+                            parse_sab
+                        };
+                        match decoder(&kernel, &carrier.source_id, &sab_limits) {
                             Err(e) => {
                                 candidate.table_status = "unavailable";
                                 // acis-core 0.1.0 validates the header and reports

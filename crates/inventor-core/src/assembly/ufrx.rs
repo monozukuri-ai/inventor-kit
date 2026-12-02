@@ -51,6 +51,7 @@ pub struct ExternalReference {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct StoredOccurrence {
+    pub instance_number: Option<u32>,
     pub end_string_flag: u32,
     pub reference_id: u32,
     pub occurrence_id: u32,
@@ -130,13 +131,18 @@ pub(super) fn parse(
     let mut sections30 = SECTIONS;
     sections30[1] = 31;
     sections30[2] = 17;
-    let major = if out.sections == sections30 { 30 } else { 31 };
-    if schema != 15 || (out.sections != SECTIONS && out.sections != sections30) {
-        return Err(Error(
-            "unsupported UFRx schema/section profile (observed schema 15 / major 30 or 31 profile)"
-                .into(),
-        ));
-    }
+    const LEGACY: [u16; 24] = [
+        31, 20, 13, 21, 2, 3, 5, 3, 1, 5, 1, 2, 7, 2, 3, 7, 0, 2, 3, 0, 1, 0, 1, 0,
+    ];
+    let mut legacy25 = LEGACY;
+    legacy25[1] = 21;
+    let major = match schema {
+        15 if out.sections == SECTIONS => 31,
+        15 if out.sections == sections30 => 30,
+        12 if out.sections == LEGACY => 21,
+        12 if out.sections == legacy25 => 25,
+        _ => return Err(Error("unsupported UFRx schema/section profile".into())),
+    };
     let version: [u8; 8] = r.take(8)?.try_into().unwrap();
     out.save_version = Some(version);
     require(version[2] as u32, major)?;
@@ -164,36 +170,43 @@ pub(super) fn parse(
         r.utf16()?;
         r.utf16()?;
     }
-    r.skip(4)?;
-    r.u16()?;
-    if kind == "assembly" {
-        out.active_representation = Some([r.utf16()?, r.utf16()?]);
-    }
-    r.skip(4)?;
-    out.secondary_representation = Some(r.utf16()?);
-    r.skip(4)?;
-    // The observed major-31 IAM profile has an additional representation word;
-    // the reference implementation's synthetic schema-15 header omits it.
-    require(r.u32()?, 2)?;
-    r.u32()?;
-    r.u16()?;
-    require(r.u16()? as u32, 1)?;
-    r.skip(8 + 32)?;
-    for _ in 0..count(r, &mut budget)? {
-        let start = r.pos;
-        r.u8()?;
-        out.model_states.push(r.utf16()?);
-        r.skip(8)?;
-        for _ in 0..count(r, &mut budget)? {
-            r.utf16()?;
-            r.skip(5)?;
-            r.utf16()?;
-            r.u16()?;
+    if schema == 12 {
+        r.u32()?;
+        out.secondary_representation = Some(r.utf16()?);
+        r.u32()?;
+        r.skip(54)?;
+    } else {
+        r.skip(4)?;
+        r.u16()?;
+        if kind == "assembly" {
+            out.active_representation = Some([r.utf16()?, r.utf16()?]);
         }
-        // 81-byte suffix in this observed profile; contents remain uninterpreted.
-        r.skip(81)?;
-        out.model_state_records
-            .push(SourceSpan::stream(source, "/UFRxDoc", start, r.pos));
+        r.skip(4)?;
+        out.secondary_representation = Some(r.utf16()?);
+        r.skip(4)?;
+        // The observed major-31 IAM profile has an additional representation word;
+        // the reference implementation's synthetic schema-15 header omits it.
+        require(r.u32()?, 2)?;
+        r.u32()?;
+        r.u16()?;
+        require(r.u16()? as u32, 1)?;
+        r.skip(8 + 32)?;
+        for _ in 0..count(r, &mut budget)? {
+            let start = r.pos;
+            r.u8()?;
+            out.model_states.push(r.utf16()?);
+            r.skip(8)?;
+            for _ in 0..count(r, &mut budget)? {
+                r.utf16()?;
+                r.skip(5)?;
+                r.utf16()?;
+                r.u16()?;
+            }
+            // 81-byte suffix in this observed profile; contents remain uninterpreted.
+            r.skip(81)?;
+            out.model_state_records
+                .push(SourceSpan::stream(source, "/UFRxDoc", start, r.pos));
+        }
     }
     let n = count(r, &mut budget)?;
     out.reference_count = Some(n);
@@ -263,6 +276,9 @@ pub(super) fn parse(
     }
     require(r.u8()? as u32, 0)?;
     let n = count(r, &mut budget)?;
+    if schema == 12 {
+        return legacy_blocks(r, source, n, &mut budget, out);
+    }
     out.occurrence_count = Some(n);
     for _ in 0..n {
         let start = r.pos;
@@ -274,6 +290,7 @@ pub(super) fn parse(
         let title = if marker == 0 { None } else { Some(r.utf16()?) };
         // Preserve a proved occurrence header even if its property tail fails.
         out.occurrences.push(StoredOccurrence {
+            instance_number: None,
             end_string_flag,
             reference_id,
             occurrence_id,
@@ -400,4 +417,90 @@ fn value(r: &mut Reader<'_>, tag: u8, item: bool) -> Result<PropertyValue> {
             )))
         }
     })
+}
+
+/// Schema 12 counts all blocks, including auxiliary blocks with no occurrence.
+/// Only the two checked section profiles use this short header and trailer.
+fn legacy_blocks(
+    r: &mut Reader<'_>,
+    source: &str,
+    n: usize,
+    budget: &mut usize,
+    out: &mut UfrxDocument,
+) -> Result<()> {
+    let mut extended = false;
+    for _ in 0..n {
+        let start = r.pos;
+        let kind = r.u32()?;
+        if kind > 2 {
+            return Err(Error("unknown schema-12 occurrence block kind".into()));
+        }
+        if extended {
+            r.skip(16)?;
+            require(r.u32()?, 0)?;
+        }
+        let reference_id = r.u32()?;
+        let occurrence_id = r.u32()?;
+        let header_value = r.u32()?;
+        let instance_number = Some(r.u32()?);
+        let name = r.utf16()?;
+        require(r.u32()?, 0)?;
+        require(r.u8()?.into(), 1)?;
+        boolean(r)?;
+        require(r.u8()?.into(), 0)?;
+        let mut properties = Vec::new();
+        if reference_id != 0 {
+            for section_index in 0..2 {
+                let count_items = count(r, budget)?;
+                require(r.u32()?, count_items as u32)?;
+                for _ in 0..count_items {
+                    let flag = boolean(r)?;
+                    let tag = r.u8()?;
+                    let values = count(r, budget)?;
+                    for _ in 0..values {
+                        let at = r.pos;
+                        require(r.u8()?.into(), tag.into())?;
+                        let value = value(r, tag, false)?;
+                        properties.push(OccurrenceProperty {
+                            section_index,
+                            section_header: count_items as u32,
+                            flag,
+                            tag,
+                            header_value: values as u32,
+                            trailer_value: 0,
+                            value,
+                            source: SourceSpan::stream(source, "/UFRxDoc", at, r.pos),
+                        });
+                    }
+                    require(r.u32()?, 0)?;
+                }
+            }
+        }
+        for _ in 0..count(r, budget)? {
+            r.utf16()?;
+            r.skip(16)?;
+            let size = r.count(r.bytes.len() - r.pos)?;
+            r.skip(size)?;
+        }
+        require(r.u32()?, 0)?;
+        let member = r.u32()?;
+        require(r.u16()?.into(), 0)?;
+        require(r.u8()?.into(), 0)?;
+        extended = kind == 1 && reference_id == 0;
+        if member == 0 && kind != 1 {
+            out.occurrences.push(StoredOccurrence {
+                instance_number,
+                end_string_flag: kind,
+                reference_id,
+                occurrence_id,
+                header_value,
+                title: (!name.is_empty()).then_some(name),
+                properties,
+                source: SourceSpan::stream(source, "/UFRxDoc", start, r.pos),
+            });
+        }
+    }
+    out.occurrence_count = Some(out.occurrences.len());
+    out.status = "decoded_subset".into();
+    Ok(())
 }

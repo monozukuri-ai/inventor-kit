@@ -39,7 +39,7 @@ def summarize(directory, *, recorded_on, environment):
         'assembly': {
             'fixture_entries': assembly['fixtures'],
             'regression_passed': assembly['regression_passed'],
-            'unsupported_profile_holdout_retained': assembly['holdout']['status'] == 'unavailable',
+            'wing_saved_structure_status': assembly['holdout']['status'],
             'current_state_verified': False,
         },
         'fuzz': {'passed': fuzz['status'] == 'passed', 'holdouts_used': fuzz['holdouts_used'],

@@ -22,6 +22,10 @@ Open an IDW in the Viewer to see its saved sheets, or export a sheet as SVG.
 Drawing support is experimental and partial. Physical scale and fidelity to
 Inventor's rendering are unverified. See the [drawing guide](docs/drawing.md).
 
+Read saved IPT parameters, sketches and the ordered feature tree with
+`python -m inventor_kit --history part.ipt`. Use `--assembly-records model.iam`
+for saved occurrences, placements and supported constraints. [Reader profiles](docs/support.md)
+
 ## Installation
 
 Requires Python 3.11 or later, `cq-acis>=0.4.3,<0.5`, and shared model API 2.

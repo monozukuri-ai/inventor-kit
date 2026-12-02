@@ -24,6 +24,27 @@ fn default_limits() -> PyResult<String> {
 
 #[pyfunction]
 #[pyo3(signature = (data, source_id, limits_json=None))]
+fn inspect_part_history(
+    data: &Bound<'_, PyBytes>,
+    source_id: &str,
+    limits_json: Option<&str>,
+) -> PyResult<String> {
+    let limits = read_limits(limits_json)?;
+    if data.as_bytes().len() > limits.max_file_bytes {
+        return Err(PyValueError::new_err("file byte limit exceeded"));
+    }
+    // Immutable PyBytes stays owned throughout synchronous detach; borrow its
+    // buffer instead of copying up to 128 MiB on every call.
+    let bytes = data.as_bytes();
+    let doc = data
+        .py()
+        .detach(|| inventor_core::history::inspect(bytes, source_id, &limits))
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    serde_json::to_string(&doc).map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+#[pyfunction]
+#[pyo3(signature = (data, source_id, limits_json=None))]
 fn inspect_assembly(
     data: &Bound<'_, PyBytes>,
     source_id: &str,
@@ -336,6 +357,7 @@ fn _inventor(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(default_drawing_limits, module)?)?;
     module.add_function(wrap_pyfunction!(read, module)?)?;
     module.add_function(wrap_pyfunction!(inspect, module)?)?;
+    module.add_function(wrap_pyfunction!(inspect_part_history, module)?)?;
     module.add_function(wrap_pyfunction!(inspect_assembly, module)?)?;
     module.add_function(wrap_pyfunction!(read_drawing, module)?)?;
     module.add_function(wrap_pyfunction!(resolve_assembly, module)?)?;

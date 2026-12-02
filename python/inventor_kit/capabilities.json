@@ -20,6 +20,8 @@
     "rse_meta_version": 8,
     "segment_majors": [
       19,
+      20,
+      23,
       25,
       26,
       28,
@@ -35,8 +37,10 @@
     ],
     "observed_sab_save_versions": [
       22000,
+      22100,
       22200,
       22300,
+      22400,
       22500,
       22600,
       22700,
@@ -99,10 +103,64 @@
     "ipj_resolution": false,
     "step_transport": "checked XDE hierarchy, names, rigid placement, leaf RGB and solid metrics",
     "save_majors": [
+      21,
+      25,
       30,
       31
     ],
     "section_profiles": {
+      "21": [
+        31,
+        20,
+        13,
+        21,
+        2,
+        3,
+        5,
+        3,
+        1,
+        5,
+        1,
+        2,
+        7,
+        2,
+        3,
+        7,
+        0,
+        2,
+        3,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "25": [
+        31,
+        21,
+        13,
+        21,
+        2,
+        3,
+        5,
+        3,
+        1,
+        5,
+        1,
+        2,
+        7,
+        2,
+        3,
+        7,
+        0,
+        2,
+        3,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
       "30": [
         31,
         31,
@@ -161,7 +219,15 @@
         2,
         2
       ]
-    }
+    },
+    "ufrx_schemas": [
+      12,
+      15
+    ],
+    "saved_constraint_majors": [
+      21,
+      25
+    ]
   },
   "limitations": [
     "No neighboring-version compatibility is inferred",
@@ -316,5 +382,19 @@
         "scope": "32 authored parts in a flat assembly and one control: open/save/reopen and moved-bundle resolution/resave/reopen; per-output native validation is not run"
       }
     }
+  },
+  "part_history": {
+    "segment_majors": [
+      20,
+      21,
+      23,
+      25,
+      28,
+      30,
+      31
+    ],
+    "source": "saved PmDC",
+    "scope": "Numeric parameters, literal and parameter references, ordered browser entries, 2D sketch records and selected extrusion properties",
+    "editable": false
   }
 }

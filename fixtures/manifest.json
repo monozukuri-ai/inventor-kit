@@ -1516,5 +1516,131 @@
     },
     "baseline": null,
     "holdout_policy": "Selected by source paths before parsing; do not tune parser admission on these results. All IISR variants remain in one family."
+  },
+  {
+    "repo": "DGraham009/FIRST-ROBOTICS-2018-5436-CAD",
+    "commit": "8a3b0b5fa76617ead8750d5f477404537ce599c4",
+    "upstream_path": "Robot/Climbing Pieces/Climb HOok pt 1.ipt",
+    "url": "https://raw.githubusercontent.com/DGraham009/FIRST-ROBOTICS-2018-5436-CAD/8a3b0b5fa76617ead8750d5f477404537ce599c4/Robot/Climbing%20Pieces/Climb%20HOok%20pt%201.ipt",
+    "bytes": 119296,
+    "sha256": "f566ebaecbc136dcec4357bcb221799d25f9ad53d333df02ea0c93ba10095a4c",
+    "file": "Climb HOok pt 1.ipt",
+    "license_notice": "Download-only CAD fixture. See upstream terms.",
+    "family_id": "first-5436-climbing",
+    "split": "regression",
+    "purposes": [
+      "container",
+      "carrier",
+      "typed_decode",
+      "geometry",
+      "part_history"
+    ],
+    "profile": {
+      "rse_db_schema": 31,
+      "meta_version": 8,
+      "segment_major": 20,
+      "sab_save_version": 22100,
+      "codec": "zlib",
+      "evidence": "Saved IPT and OCCT solid roundtrip"
+    },
+    "comparison": {
+      "framing": {
+        "provider": null,
+        "status": "not_collected"
+      },
+      "geometry": {
+        "provider": "solidcraft-inventor-import bf719b8",
+        "scope": "Saved STEP solid count, face count and adaptive volume"
+      },
+      "current_state": {
+        "provider": null,
+        "status": "not_collected"
+      }
+    },
+    "baseline": {
+      "status": "decoded_subset",
+      "records": 253,
+      "converted": true,
+      "geometry": [
+        {
+          "valid": true,
+          "solids": 1,
+          "faces": 11,
+          "volume_mm3": 27229.863057730137,
+          "area_mm2": 19422.816810802993,
+          "bbox_mm": [
+            -80.42194301355127,
+            -53.01091182588614,
+            -1e-07,
+            25.400000100000007,
+            150.43837838419878,
+            3.1750000999999997
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "repo": "Rohan11347/2019-CAD-Files",
+    "commit": "001e2b814509a2bce9dac60a7e56197d78f9a903",
+    "upstream_path": "Stop Button/Base.ipt",
+    "url": "https://raw.githubusercontent.com/Rohan11347/2019-CAD-Files/001e2b814509a2bce9dac60a7e56197d78f9a903/Stop%20Button/Base.ipt",
+    "bytes": 140800,
+    "sha256": "0fc79b8cb3d5756d150cb377642dc3ffd00e92b33c6d251939bd212634dcc487",
+    "file": "Stop Button Base.ipt",
+    "license_notice": "Download-only CAD fixture. See upstream terms.",
+    "family_id": "frc-2019-stop-button",
+    "split": "regression",
+    "purposes": [
+      "container",
+      "carrier",
+      "typed_decode",
+      "geometry",
+      "part_history"
+    ],
+    "profile": {
+      "rse_db_schema": 31,
+      "meta_version": 8,
+      "segment_major": 23,
+      "sab_save_version": 22400,
+      "codec": "zlib",
+      "evidence": "Saved IPT and OCCT solid roundtrip"
+    },
+    "comparison": {
+      "framing": {
+        "provider": null,
+        "status": "not_collected"
+      },
+      "geometry": {
+        "provider": "solidcraft-inventor-import bf719b8",
+        "scope": "Saved STEP solid count, face count and adaptive volume"
+      },
+      "current_state": {
+        "provider": null,
+        "status": "not_collected"
+      }
+    },
+    "baseline": {
+      "status": "decoded_subset",
+      "records": 436,
+      "converted": true,
+      "geometry": [
+        {
+          "valid": true,
+          "solids": 1,
+          "faces": 22,
+          "volume_mm3": 13171.578538970325,
+          "area_mm2": 4831.870122345685,
+          "bbox_mm": [
+            -1.1102230246251565e-15,
+            0.0,
+            0.0,
+            50.8,
+            11.430000000000003,
+            31.75
+          ]
+        }
+      ]
+    }
   }
 ]

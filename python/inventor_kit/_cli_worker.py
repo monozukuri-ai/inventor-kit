@@ -56,6 +56,16 @@ def execute(request):
     stages = report["stages"]
     stage = "inspection"
     try:
+        if request["operation"] in ("history", "assembly_records"):
+            history = request["operation"] == "history"
+            document = ik.inspect_part_history_file(path) if history else ik.inspect_assembly_file(path).summary
+            if not history and document["kind"] != "assembly":
+                raise ValueError("--assembly-records requires an IAM")
+            status = {"decoded_subset":"success","partial":"partial","unavailable":"unsupported"}[document["status"]]
+            report.update(kind="part" if history else "assembly", status=status, document=document,
+                          diagnostics=document["diagnostics"],source_sha256=document.get("source_sha256"))
+            stages[stage] = "available"
+            return report
         doc = ik.inspect_file(path, include_candidates=request["list_candidates"])
         kind = doc.metadata.identification.kind
         if kind == 'drawing':
