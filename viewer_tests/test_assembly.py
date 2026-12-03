@@ -178,10 +178,17 @@ class Assemblies(unittest.TestCase):
         self.assertEqual(scene['stages']['tessellation'], 'failed')
         self.assertIn('occurrence expansion', scene['diagnostics'][-1]['message'])
 
-    def test_holdout_remains_unsupported(self):
+    def test_wing_preserves_saved_placements_when_parts_are_missing(self):
         scene = self.scene(PUBLIC/'m5-holdout/wing_assembly.iam', Options())
+        self.assertEqual(scene['assembly']['structure_status'], 'partial')
+        nodes = scene['nodes']
+        self.assertEqual([n['occurrence_path'] for n in nodes], [[1], [2], [3]])
+        for node in nodes:
+            self.assertEqual(node['status'], 'missing')
+            self.assertIsNotNone(node['local_transform_mm'])
+            self.assertEqual(node['world_transform_mm'], node['local_transform_mm'])
+        self.assertAlmostEqual(nodes[0]['world_transform_mm'][0][3], -293.9663339034)
         self.assertFalse(scene['meshes'])
-        self.assertTrue(any('unsupported UFRx schema/section profile' in d['message'] for d in scene['diagnostics']))
 
     def test_resolver_limits_remain_fail_closed(self):
         graph = ik.read_assembly_file(BUNDLE/'Subassembly.iam', max_documents=1)
