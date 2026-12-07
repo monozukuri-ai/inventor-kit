@@ -193,7 +193,8 @@ def _straight_dash(g, dash, major):
     thirds rule; major24 establishes only short projection-symbol lines.
     Curves, sampled splines and unobserved patterns keep nominal dashes.
     """
-    if not dash or g['kind'] != 'polyline' or len(g['points']) != 2:
+    # A zero dash (a dot) belongs to no observed pattern; it stays nominal.
+    if not dash or min(dash) <= 0 or g['kind'] != 'polyline' or len(g['points']) != 2:
         return None
     patterns = (
         (12, 3), (12, 12), (24, 3, .5, 3), (24, 3, .5, 3, .5, 3),
@@ -352,8 +353,9 @@ def render_svg(sheet, source_sha256, images, *, max_bytes=MAX_SVG_BYTES):
             if stroke is not None and stroke <= 0:
                 raise ValueError('Invalid drawing stroke width')
             dash = style.get('dash') or []
+            # Dashes and gaps alternate. A dash of zero length is a dot; a gap is never zero.
             if any(isinstance(v, bool) or not isinstance(v, (int, float))
-                   or not math.isfinite(v) or v <= 0 for v in dash) or len(dash)%2:
+                   or not math.isfinite(v) or v < 0 for v in dash) or len(dash)%2 or any(v == 0 for v in dash[1::2]):
                 raise ValueError('Invalid drawing dash sequence')
             if dash:
                 fitted = _straight_dash(g, dash, sheet.get('segment_majors', {}).get(item.get('segment_id')))
@@ -361,6 +363,11 @@ def render_svg(sheet, source_sha256, images, *, max_bytes=MAX_SVG_BYTES):
                 if fitted is not None:
                     dash, offset, mode = fitted
                     attrs.update({'stroke-dashoffset': _number(offset), 'data-dash-rendering': mode})
+                elif any(v == 0 for v in dash):
+                    # Butt caps draw nothing for a zero dash: draw the dot as long as the line is wide.
+                    dot = .035 if stroke is None else stroke
+                    dash = [dot if v == 0 else v for v in dash]
+                    attrs['data-dash-dots'] = 'stroke-width'
             attrs.update(fill='none', stroke=color, **{'stroke-width':_number(.035 if stroke is None else stroke),
                 'stroke-dasharray':' '.join(_number(v) for v in dash) or 'none', 'stroke-linejoin':'round', 'stroke-linecap':'butt'})
             if g['kind']=='curve':

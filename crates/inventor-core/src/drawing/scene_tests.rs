@@ -385,6 +385,62 @@ fn local_sm_display_uses_tagged_slots_and_validates_ownership() {
 }
 
 #[test]
+fn local_display_lookups_do_not_rescan_the_sheet_segment() {
+    // A sheet with many annotations: each is a local display placement that
+    // owns one group with one line. Looking a slot up must not cost a pass
+    // over the whole segment, or the work grows with the square of the count.
+    let tag = |ordinal: usize| 0x80000000 | (ordinal as u32 + 1);
+    let make = |count: usize| {
+        let mut d = placement_doc();
+        let mut roots = vec![];
+        for i in 0..count {
+            let base = 1 + 3 * i;
+            roots.push(tag(base));
+            d.segments[0].observations.extend([
+                observation(
+                    base,
+                    "sheet_local_display_candidate",
+                    vec![
+                        ("display_reference", w(tag(base + 1))),
+                        ("references_unresolved", FieldValue::U32(vec![])),
+                    ],
+                ),
+                group(base + 1, 0, &[tag(base + 2)]),
+                line(base + 2, tag(base + 1)),
+            ]);
+        }
+        d.segments[0].observations[0].fields[1].value = FieldValue::U32(roots);
+        d
+    };
+    let needed = |count: usize| {
+        let d = make(count);
+        let shown = |visits: usize| {
+            let drawing = DrawingLimits {
+                max_reference_visits: visits,
+                ..DrawingLimits::default()
+            };
+            let scene = experimental_scene_with_limits(&d, &Limits::default(), &drawing);
+            // The sheet's own display holds one more line.
+            scene.spaces.len() == 1 && scene.spaces[0].items.len() == count + 1
+        };
+        let (mut low, mut high) = (0, 1_000_000);
+        assert!(shown(high));
+        while low + 1 < high {
+            let middle = (low + high) / 2;
+            if shown(middle) {
+                high = middle;
+            } else {
+                low = middle;
+            }
+        }
+        high
+    };
+    let (small, large) = (needed(20), needed(80));
+    // Four times the annotations need about four times the work, not sixteen.
+    assert!(large < small * 6, "{small} {large}");
+}
+
+#[test]
 fn binding_uses_context_segment_guid_and_object_key_and_keeps_evidence() {
     let d = placement_doc();
     let scene = experimental_scene(&d, &Limits::default());
@@ -1394,6 +1450,20 @@ fn dash_overrides_and_rotated_text_basis_preserve_stored_values() {
     d.segments[1].observations.last_mut().unwrap().fields[2].value =
         FieldValue::F64(vec![0.4, 0.1]);
     assert!(experimental_scene(&d, &Limits::default()).spaces.is_empty());
+    // A dash of zero length is a dot. A zero gap, a negative dash and an odd
+    // count stay rejected.
+    d.segments[1].observations.last_mut().unwrap().fields[2].value =
+        FieldValue::F64(vec![0.5, -0.25, 0., -0.25]);
+    assert_eq!(
+        experimental_scene(&d, &Limits::default()).spaces[0].items[0]
+            .style
+            .dash,
+        Some(vec![0.5, 0.25, 0., 0.25])
+    );
+    for rejected in [vec![0.5, 0.], vec![-0.5, -0.25], vec![0.5, -0.25, 0.]] {
+        d.segments[1].observations.last_mut().unwrap().fields[2].value = FieldValue::F64(rejected);
+        assert!(experimental_scene(&d, &Limits::default()).spaces.is_empty());
+    }
     let t = observation(
         0,
         "stored_text_candidate",
@@ -1612,6 +1682,57 @@ fn expansion_budget_is_aggregate_and_output_writer_checks_before_append() {
         ..DrawingLimits::default()
     }
     .validate()
+    .is_err());
+    // The point budget of a document earns the allowances of large drawings
+    // (one per started MiB of RSe stream bytes, at most four); the item budget
+    // does not.
+    const MIB: usize = 1024 * 1024;
+    for (rse_bytes, lines) in [(0, 1), (MIB, 1), (MIB + 1, 2), (128 * MIB, 4)] {
+        let drawing = DrawingLimits {
+            max_polyline_points: 2,
+            ..DrawingLimits::default()
+        };
+        let mut budget = DisplayBudget::for_document(&drawing, rse_bytes);
+        for _ in 0..lines {
+            geometry_budgeted(
+                &line(1, 0),
+                &IDENTITY,
+                &BTreeMap::new(),
+                &mut 100,
+                &mut budget,
+            )
+            .unwrap();
+        }
+        assert!(geometry_budgeted(
+            &line(1, 0),
+            &IDENTITY,
+            &BTreeMap::new(),
+            &mut 100,
+            &mut budget
+        )
+        .is_err());
+        assert!(budget.exhausted);
+    }
+    let drawing = DrawingLimits {
+        max_display_items: 1,
+        ..DrawingLimits::default()
+    };
+    let mut budget = DisplayBudget::for_document(&drawing, 128 * MIB);
+    geometry_budgeted(
+        &line(1, 0),
+        &IDENTITY,
+        &BTreeMap::new(),
+        &mut 100,
+        &mut budget,
+    )
+    .unwrap();
+    assert!(geometry_budgeted(
+        &line(1, 0),
+        &IDENTITY,
+        &BTreeMap::new(),
+        &mut 100,
+        &mut budget
+    )
     .is_err());
 }
 

@@ -942,10 +942,38 @@ fn sheet_links_require_profile_prefix_and_complete_suffix() {
             assert!(parse(&b).is_err());
             b[last] = 0;
         }
+        // From major25 the two counted texts after the name hold text on
+        // production drawings; either one may be filled. Through major24 the
+        // single word there is not interpreted.
+        let texts = if suffix == 4 { 0 } else { 2 };
+        for filled in 0..texts {
+            let mut with_text = b[..b.len() - suffix].to_vec();
+            for index in 0..texts {
+                wide(&mut with_text, if index == filled { "改訂A" } else { "" });
+            }
+            let o = parse(&with_text).unwrap().unwrap();
+            assert_eq!(o.layout, profile.fields_name());
+            let name = [
+                "sheet_link_text_unresolved",
+                "sheet_link_second_text_unresolved",
+            ][filled];
+            assert!(o.fields.iter().any(
+                |f| f.name == name && matches!(&f.value, FieldValue::Utf16(s) if s == "改訂A")
+            ));
+            assert!(o.fields.iter().any(|f| f.name == "name"
+                && matches!(&f.value, FieldValue::Utf16(s) if s == "Synthetic sheet")));
+            // A text cut short is not a shorter text.
+            let cut = &with_text[..with_text.len() - 1];
+            if profile.candidate() {
+                assert!(fallback(parse(cut)), "major {major}");
+            } else {
+                assert!(parse(cut).is_err(), "major {major}");
+            }
+        }
         b.push(0);
         if major == 29 {
-            // Trailing bytes after the suffix were observed on production
-            // major29/30 drawings; they stay visible and flagged.
+            // Bytes after the texts that are not a counted text stay visible
+            // and flagged on major29 and later.
             let o = parse(&b).unwrap().unwrap();
             assert!(o
                 .fields
@@ -1256,11 +1284,19 @@ fn sheet_name_and_links_use_counted_fields_not_file_offsets_or_segment_name_scan
     )
     .unwrap()
     .unwrap();
-    assert_eq!(o.fields.len(), 10);
+    assert_eq!(o.fields.len(), 12);
     assert_eq!(o.fields[0].name, "header_flags");
     assert_eq!(o.fields[1].name, "object_id");
     assert!(matches!(&o.fields[4].value,FieldValue::Utf16(s) if s=="DLSheet999DLSegment"));
     assert!(matches!(&o.fields[9].value,FieldValue::Utf16(s) if s=="別シート"));
+    // The two counted texts after the name, empty here.
+    for (index, name) in [
+        (10, "sheet_link_text_unresolved"),
+        (11, "sheet_link_second_text_unresolved"),
+    ] {
+        assert_eq!(o.fields[index].name, name);
+        assert!(matches!(&o.fields[index].value, FieldValue::Utf16(s) if s.is_empty()));
+    }
     for index in [6, 7, 8] {
         let list_start = o.fields[index].source.start_offset - 100 - 8;
         for refs in [vec![0x80000002], vec![0x80000003, 0x80000005]] {
@@ -1700,7 +1736,7 @@ fn candidate_profiles_frame_production_majors() {
         super::profile::get(25).unwrap(),
         super::profile::get(26).unwrap(),
     );
-    assert!(!p25.zstd && p25.document_prefix == 30 && p25.link_suffix == 8);
+    assert!(!p25.zstd && p25.document_prefix == 30 && p25.link_texts == 2);
     assert!(!p25.legacy_fonts && p25.layer_prefix == 21 && !p25.legacy_records);
     assert!(p25.views && !p25.view_suffix_guid && p26.view_suffix_guid);
     assert_eq!(p25.bitmap, Some(super::profile::BitmapLayout::Rgba));

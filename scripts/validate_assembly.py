@@ -24,13 +24,15 @@ def validate(fixtures):
         if len(data) != row['bytes'] or hashlib.sha256(data).hexdigest() != row['sha256']:
             raise ValueError(f'Fixture mismatch: {row["file"]}')
     cases = []
-    expected = {'Subassembly.iam': (1, 'resolved', 1), 'SampleBg.iam': (7, 'partial', 5),
-                'BoltedConnection.iam': (1, 'partial', 0)}
-    for name, (count, structure, converted) in expected.items():
+    # SampleBg.iam: one part has geometry that cq-acis builds from 0.4.6 on.
+    expected = {'Subassembly.iam': (1, 'resolved', (1,)), 'SampleBg.iam': (7, 'partial', (5, 6)),
+                'BoltedConnection.iam': (1, 'partial', (0,))}
+    for name, (count, structure, allowed) in expected.items():
         graph = ik.read_assembly_file(fixtures / 'm5-samplebg' / name,
                                       search_roots=[fixtures / 'm5-samplebg/iPartSample'])
         result = graph.to_cadquery(allow_partial=True, allow_unverified_state=True)
-        if len(graph.instances) != count or graph.structure_status != structure or result.converted_instances != converted:
+        converted = result.converted_instances
+        if len(graph.instances) != count or graph.structure_status != structure or converted not in allowed:
             raise AssertionError(f'Assembly regression: {name}')
         case = dict(file=name, source_sha256=graph.definitions[graph.summary['root']].document.summary['source_sha256'],
                     structure_status=graph.structure_status, current_state=graph.summary['current_state'],

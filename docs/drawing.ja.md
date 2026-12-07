@@ -78,7 +78,7 @@ drawing = read_drawing_file("drawing.idw", drawing_limits=DrawingLimits(
 | `max_sheets` | 256 | 保存シート参照数・候補表示空間数 |
 | `max_views` | 4,096 | 図面全体で到達・解読できた保存ビュー配置 |
 | `max_display_items` | 100,000 | 図面全体の配置展開後の要素数 |
-| `max_polyline_points` | 1,000,000 | 図面全体の配置展開後の折れ線点数 |
+| `max_polyline_points` | 1,000,000 | 図面全体の配置展開後の折れ線点数。大きな図面では枠が増えます(後述) |
 | `max_text_bytes` | 16 MiB | 展開後のUTF-8文字列・ビュー名・複製するfont名 |
 | `max_reference_visits` | 3,000,000 | シート所属・表示展開・画像取得の各native段階で、図面全体の参照・複製作業量。大きな図面ではシート所属と表示展開の枠が増えます(後述) |
 | `max_nesting_depth` | 128 | 表示・祖先参照の探索深さ |
@@ -97,6 +97,8 @@ containerの枠付けは1レコードを2回(Metaのブロック枠とbulkの枠
 そこでcontainerの枠付け・型付きフィールドの解析・シート所属・表示展開は、RSeストリームの宣言バイト数1 MiBごと(端数も1つ)に
 `max_records`・`max_field_values`・`max_reference_visits`の1枠を得ます。上限は4枠です
 (既定値で枠付け2,000,000、型付きフィールド4,000,000、参照12,000,000)。
+線の密な図面は`max_display_items`の内でも`max_polyline_points`の1枠を超える点を保存しているため、
+展開後の折れ線点数も同じ枠数を得ます(既定値で最大4,000,000)。ほかの展開予算は増えません。
 保存されたビュー画像キャッシュは保存サイズよりはるかに大きく展開されるため、bulkストリームの展開量も同じ枠を得ます:
 1つのbulkストリームは`Limits.max_inflated_bytes`、文書全体は`Limits.max_total_inflated_bytes`の枠数倍までです
 (既定値で最大256 MiBと512 MiB。Metaストリームは枠を増やしません)。
@@ -246,8 +248,11 @@ version 4はヘッダだけが同じです。これらは保存表示の無い�
 ノード数0のレジストリ項目、全プロファイルでの空の表示属性リスト、3の倍数(最大3,072頂点)の
 保存三角形バッチ、native major31の組以外の継承線幅-1(`stroke_override_width_inherited_unverified`)、
 上書き線幅0(`stroke_override_width_zero_unverified`、本番のmajor17・25の図面で観測。継承した線幅を残す)、
-線幅0のレイヤ(`layer_width_zero_unverified`)、major29/30のシート定義suffix後の余剰バイト
-(`sheet_link_tail_unresolved`、バイト列を保持)、未デコードのビュー画像キャッシュ(`view_cache_not_decoded`)、
+線幅0のレイヤ(`layer_width_zero_unverified`)、major25以降のシート定義でシート名の後ろにある2つの文字数付きの文字列
+(`sheet_link_text_unresolved`と`sheet_link_second_text_unresolved`。何の名前かは未確定)、
+major29以降でその文字列の後ろに残るバイト(`sheet_link_tail_unresolved`、バイト列を保持)、
+線の上書きスタイルの長さ0の破線(点。AutoCADの線種定義と同じ表し方で、`style.dash`には0のまま残し、
+SVG出力では線幅と同じ長さで描画)、未デコードのビュー画像キャッシュ(`view_cache_not_decoded`)、
 範囲が空の箱のビュー画像キャッシュ(`view_cache_bounds_empty`、最小が`+DBL_MAX`・最大が`-DBL_MAX`。
 ビューは画像なしで残す)、
 不正な画像配置(`unsupported_image_placement`)、major24 以外の色マスク 8

@@ -208,9 +208,13 @@ pub(super) fn apply<'a>(
                         return Err(error("invalid stroke dashes"));
                     };
                     rse::charge(work, dashes.len())?;
+                    // Dashes are positive and gaps negative. A dash of zero
+                    // length is a dot, as in the line type definitions of
+                    // AutoCAD that a sketch style can carry (observed on a
+                    // production major30 drawing); a gap is never zero.
                     if dashes.len() % 2 != 0
                         || dashes.iter().enumerate().any(|(i, v)| {
-                            !v.is_finite() || if i % 2 == 0 { *v <= 0. } else { *v >= 0. }
+                            !v.is_finite() || if i % 2 == 0 { *v < 0. } else { *v >= 0. }
                         })
                     {
                         return Err(error("unsupported signed dash sequence"));

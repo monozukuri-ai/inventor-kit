@@ -160,3 +160,32 @@ Release notes of published versions are in [docs](docs/README.md)
   `stroke_override_width_zero_unverified`; it made the whole sheet display
   unavailable (`invalid stroke override width`). Other negative widths than the
   inherited -1 still fail closed.
+- From major 25 a sheet definition stores two counted texts after the sheet
+  name. They were read as fixed zero words (the counts of the empty texts of
+  the pinned inputs), so a drawing that fills one of them lost every sheet
+  (`unconsumed structure suffix` and `sheet definition not decoded`;
+  `unqualified drawing field layout` on major 26). Seen on production
+  drawings of majors 26, 28 and 31. The texts are read as the
+  unresolved fields `sheet_link_text_unresolved` and
+  `sheet_link_second_text_unresolved`; what they name is not established. The
+  few bytes that production major 29 and 30 drawings store after the name are
+  these texts. `sheet_link_tail_unresolved` remains for bytes that are not a
+  counted text, and the major 26 word `sheet_link_suffix_unresolved` is gone.
+- A stroke override may store a dash of zero length: a dot, as in the line
+  type definitions of AutoCAD. It made the whole sheet display unavailable
+  (`unsupported signed dash sequence`). `style.dash` keeps the zero, and the
+  SVG output draws the dot as long as the line is wide
+  (`data-dash-dots="stroke-width"`). A zero gap, a negative dash and an odd
+  count still fail closed. A consumer that required every dash length to be
+  positive has to accept a zero dash.
+- A local display reference is looked up in the sheet segment's index by
+  record slot. The lookup made a pass over the segment and charged the
+  reference-visit allowance once per record for every annotation, so a sheet
+  with many annotations stopped with `RSe aggregate work limit exceeded`
+  although its display fits `max_display_items`.
+- Expanded polyline points (`DrawingLimits.max_polyline_points`) earn the
+  allowances of large drawings: one per started MiB of RSe stream bytes, at
+  most four (4,000,000 points with the default limit). A drawing of dense line
+  work within `max_display_items` ended without a display (`drawing polyline
+  point limit exceeded`). Smaller inputs keep a single allowance, and lowering
+  the limit lowers every allowance.

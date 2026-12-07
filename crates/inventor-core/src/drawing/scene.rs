@@ -355,6 +355,7 @@ fn resolve_inner<'a>(
 fn bind<'a>(
     doc: &'a DrawingInventory,
     sm: &'a SegmentInventory,
+    slots: &BTreeMap<usize, &'a PayloadObservation>,
     placement: &PayloadObservation,
     work: &mut usize,
     cache: &mut ResolveCache<'a>,
@@ -365,18 +366,14 @@ fn bind<'a>(
         "sheet_local_display_candidate" | "sheet_local_transformed_display_candidate"
     ) {
         let ordinal = slot(raw)?;
-        rse::charge(work, sm.observations.len())?;
+        rse::charge(work, 1)?;
         // Local tagged references address record slots in this SM, not object IDs.
-        let mut roots = sm
-            .observations
-            .iter()
-            .filter(|o| o.record_ordinal == ordinal);
-        let root = roots
-            .next()
+        // `slots` is the SM's index by record slot, which holds each slot once
+        // (`by_ordinal` rejects a segment that repeats one). Scanning the SM for
+        // every annotation spent the work allowance of a sheet with many of them.
+        let root = *slots
+            .get(&ordinal)
             .ok_or_else(|| error("missing local display root"))?;
-        if roots.next().is_some() {
-            return Err(error("ambiguous local display root"));
-        }
         (sm, root, vec![root.source.clone()])
     } else {
         let (target, root, sources, _) =
@@ -971,7 +968,7 @@ pub fn experimental_scene_with_limits(
         out.diagnostics.push(e.to_string());
         return out;
     }
-    let mut budget = DisplayBudget::new(drawing);
+    let mut budget = DisplayBudget::for_document(drawing, doc.usage.encoded_bytes);
     // Synthetic resource IDs occupy a separate namespace from RefdFile images.
     // A collision is rejected by the asset reader rather than aliasing sources.
     let mut bitmap_ids = BTreeMap::new();
@@ -1096,7 +1093,8 @@ pub fn experimental_scene_with_limits(
                 } else {
                     compose(&parent, &matrix(node)?)?
                 };
-                let (target, root, binding) = bind(doc, sm, node, &mut work, &mut resolve_cache)?;
+                let (target, root, binding) =
+                    bind(doc, sm, &nodes, node, &mut work, &mut resolve_cache)?;
                 if !bound.insert((target.registry.id.clone(), root)) {
                     return Err(error(
                         "repeated display-root instance needs explicit semantics",

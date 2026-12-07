@@ -75,9 +75,14 @@ class CandidateMajors(unittest.TestCase):
     def test_rim_part_is_major_24_with_save_version_22500(self):
         document = self.assert_candidate(DRAWINGS / 'rim' / 'RIM.ipt', 24, 22500)
         (body,) = document.convert_bodies().bodies
-        # Its torus that closes on the axis is outside the converted subset.
-        self.assertEqual(body.status, 'unsupported')
-        self.assertEqual([d.code for d in body.diagnostics], ['geometry.singular_torus_unsupported'])
+        # Its torus closes on the axis. cq-acis 0.4.6 builds it; an earlier
+        # 0.4 release reports it as outside the converted subset.
+        if body.status == 'converted_solid':
+            self.assertEqual([d.code for d in body.diagnostics], [])
+            self.assertGreater(body.metrics['volume_mm3'], 0)
+        else:
+            self.assertEqual(body.status, 'unsupported')
+            self.assertEqual([d.code for d in body.diagnostics], ['geometry.singular_torus_unsupported'])
 
 
 if __name__ == '__main__':

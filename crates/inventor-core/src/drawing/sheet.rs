@@ -98,18 +98,28 @@ pub(super) fn links(f: &mut Fields<'_, '_>) -> Result<()> {
     f.references("sheet_content_references_unresolved")?;
     f.r.skip(92)?;
     f.text("name")?;
-    if f.profile.major == 26 {
-        f.word("sheet_link_suffix_unresolved")?;
-        // Both independent major26 inputs contain this exact extension.
-        f.require(0)?;
-    } else {
-        f.r.skip(f.profile.link_suffix)?;
+    if f.profile.link_texts == 0 {
+        // Through major24 one word follows the name. It is zero in every
+        // observed input and is not interpreted.
+        f.r.skip(4)?;
+    }
+    // From major25 two counted texts follow the name. The pinned inputs store
+    // them empty (their counts are the zero words read here before);
+    // production drawings fill either one. What they name is not established,
+    // so they stay unresolved fields.
+    for name in [
+        "sheet_link_text_unresolved",
+        "sheet_link_second_text_unresolved",
+    ]
+    .into_iter()
+    .take(f.profile.link_texts)
+    {
+        f.text(name)?;
     }
     let extra = f.r.bytes.len().saturating_sub(f.r.pos);
     if f.profile.major >= 29 && (1..=16).contains(&extra) {
-        // Observed on production major29 and major30 drawings, where a few
-        // bytes follow the suffix. Keep the bytes visible as an unresolved
-        // field rather than discarding the sheet.
+        // Bytes that are not one of the counted texts. Keep them visible as
+        // an unresolved field rather than discarding the sheet.
         let start = f.r.pos;
         let tail = f.r.take(extra)?.to_vec();
         f.add(

@@ -112,9 +112,12 @@ class AssemblyAPI(unittest.TestCase):
         with self.assertRaises(ik.AssemblyConversionError) as error:
             graph.to_cadquery(allow_unverified_state=True)
         result = error.exception.result
-        self.assertEqual(result.converted_instances, 5)
-        self.assertEqual({o.path for o in result.omissions}, {(2,), (4,)})
-        self.assertEqual({o.reason for o in result.omissions}, {'geometry_unavailable', 'identity_mismatch'})
+        # The part at (4,) never matches its reference. The part at (2,) has
+        # geometry that cq-acis builds from 0.4.6 on.
+        omitted = {o.path: o.reason for o in result.omissions}
+        self.assertEqual(omitted.pop((4,)), 'identity_mismatch')
+        self.assertIn(omitted, ({}, {(2,): 'geometry_unavailable'}))
+        self.assertEqual(result.converted_instances, 6 - len(omitted))
         self.assertTrue(result.reference_issues)
         self.assertTrue(result.diagnostics)
 

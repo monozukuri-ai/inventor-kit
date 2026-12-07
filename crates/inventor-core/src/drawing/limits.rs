@@ -77,15 +77,16 @@ impl DrawingLimits {
 /// RSe stream bytes that earn one further allowance of a document-wide
 /// budget: container framing (`Limits::max_records`), typed-payload decoding
 /// (`DrawingLimits::max_field_values`), sheet binding and display expansion
-/// (`DrawingLimits::max_reference_visits`) and the expansion of the bulk
+/// (`DrawingLimits::max_reference_visits`), expanded polyline points
+/// (`DrawingLimits::max_polyline_points`) and the expansion of the bulk
 /// streams (`Limits::max_inflated_bytes` for one bulk stream and
 /// `Limits::max_total_inflated_bytes` for the document; a Meta stream keeps
 /// the unscaled limit of one stream).
 const ALLOWANCE_RSE_BYTES: usize = 1024 * 1024;
 /// At most four allowances per document (2,000,000 framing work items,
-/// 4,000,000 typed field values, 12,000,000 reference visits, 256 MiB for one
-/// expanded bulk stream and 512 MiB of expanded streams with the default
-/// limits).
+/// 4,000,000 typed field values, 12,000,000 reference visits, 4,000,000
+/// polyline points, 256 MiB for one expanded bulk stream and 512 MiB of
+/// expanded streams with the default limits).
 const MAX_ALLOWANCES: usize = 4;
 
 /// Large multi-sheet drawings store more records and references than one
@@ -145,6 +146,16 @@ impl<'a> DisplayBudget<'a> {
             views: limits.max_views,
             points: limits.max_polyline_points,
             text: limits.max_text_bytes,
+        }
+    }
+    /// The display budget of a document. Dense line work stores more
+    /// polyline points than one allowance covers while staying within
+    /// `max_display_items`, so the point budget earns the allowances of the
+    /// work budgets (see `scaled_allowance`); the other budgets do not scale.
+    pub fn for_document(limits: &'a DrawingLimits, rse_bytes: usize) -> Self {
+        Self {
+            points: scaled_allowance(limits.max_polyline_points, rse_bytes),
+            ..Self::new(limits)
         }
     }
     fn take(left: &mut usize, amount: usize, exhausted: &mut bool, name: &str) -> Result<()> {

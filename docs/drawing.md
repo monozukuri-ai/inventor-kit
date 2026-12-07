@@ -89,7 +89,7 @@ drawing = read_drawing_file("drawing.idw", drawing_limits=DrawingLimits(
 | `max_sheets` | 256 | Stored sheet references / candidate display spaces |
 | `max_views` | 4,096 | Reachable decoded saved view placements across the drawing |
 | `max_display_items` | 100,000 | Expanded items across the drawing |
-| `max_polyline_points` | 1,000,000 | Expanded polyline points across the drawing |
+| `max_polyline_points` | 1,000,000 | Expanded polyline points across the drawing; large drawings earn further allowances (below) |
 | `max_text_bytes` | 16 MiB | Expanded UTF-8 text, view names and copied font-family bytes |
 | `max_reference_visits` | 3,000,000 | Aggregate reference and copy work across the document, independently for sheet binding, display expansion and image retrieval; large drawings earn further allowances for sheet binding and display expansion (below) |
 | `max_nesting_depth` | 128 | Display traversal / ancestor depth |
@@ -113,7 +113,10 @@ typed-field parsing, sheet binding and display expansion therefore earn one
 allowance of `max_records`, `max_field_values` or `max_reference_visits` per
 started MiB of RSe stream bytes, at most four (2,000,000 framing work items,
 4,000,000 typed field values and 12,000,000 reference visits with the
-defaults). Saved view caches expand far past their stored size, so the
+defaults). Dense line work stores more points than one allowance of
+`max_polyline_points` while staying within `max_display_items`, so the
+expanded polyline points earn the same allowances (at most 4,000,000 with the
+default); the other expansion budgets do not scale. Saved view caches expand far past their stored size, so the
 expanded bytes of the bulk streams earn the same allowances:
 `Limits.max_inflated_bytes` for one bulk stream and
 `Limits.max_total_inflated_bytes` for the document (at most 256 MiB and
@@ -339,8 +342,13 @@ three vertices (at most 3,072), inherited stroke width (-1) outside the native
 major31 tuple (`stroke_override_width_inherited_unverified`), zero stroke
 override width (`stroke_override_width_zero_unverified`, observed on production
 major17/25 drawings; the inherited width is kept), zero layer width
-(`layer_width_zero_unverified`), trailing bytes after the sheet definition
-suffix on major29/30 (`sheet_link_tail_unresolved`, the bytes stay visible),
+(`layer_width_zero_unverified`), texts in the two counted text fields that
+follow the sheet name of a sheet definition from major25
+(`sheet_link_text_unresolved` and `sheet_link_second_text_unresolved`; what
+they name is not established), bytes after those texts on major29 and later
+(`sheet_link_tail_unresolved`, the bytes stay visible), a stroke override
+dash of zero length (a dot, as in AutoCAD line type definitions: `style.dash`
+keeps the zero and the SVG output draws the dot as long as the line is wide),
 view caches that are not decoded (`view_cache_not_decoded`), view caches whose
 bounds are the empty box (`view_cache_bounds_empty`: minimum `+DBL_MAX`,
 maximum `-DBL_MAX`; the view is kept without its image), invalid image

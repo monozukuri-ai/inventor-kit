@@ -176,6 +176,26 @@ sys.meta_path.insert(0,NoGeometry())
         self.assertEqual(texts[2].attrib['data-symbol-fallback'],'AIGDT:x->U+21A7')
         self.assertEqual(texts[2].attrib['data-raw-text'],'x')
 
+    def test_zero_dash_is_drawn_as_a_dot_and_zero_gap_is_rejected(self):
+        line=dict(kind='polyline',points=[[0,0,0],[8,0,0]])
+        def render(dash, width=.02):
+            style=dict(width=width,rgba=[0,0,0,1],dash=dash,unresolved=['dash_phase_and_fit_unverified'])
+            sheet=dict(id='test',name='Test',status='experimental_partial',size_in_source_units=[10,10],
+                items=[dict(id='0',geometry=line,style=style)])
+            return ET.fromstring(render_svg(sheet,'a'*64,{})).find('s:polyline',NS)
+        node=render([.5,.25,0.,.25])
+        self.assertEqual(node.get('stroke-dasharray'),'0.5 0.25 0.02 0.25')
+        self.assertEqual(node.get('data-dash-dots'),'stroke-width')
+        self.assertEqual(node.get('data-dash-rendering'),'nominal-unverified')
+        self.assertIsNone(node.get('stroke-dashoffset'))
+        # A pattern of dots only, and the default width of a line without one.
+        node=render([0.,.25],width=None)
+        self.assertEqual(node.get('stroke-dasharray'),'0.035 0.25')
+        self.assertIsNone(render([.5,.25]).get('data-dash-dots'))
+        for dash in ([.5,0.],[-.5,.25],[.5,-.25],[.5,.25,0.]):
+            with self.assertRaisesRegex(ValueError,'Invalid drawing dash sequence'):
+                render(dash)
+
     def test_straight_dash_fitting_preserves_source_and_rotated_or_reversed_endpoints(self):
         style = dict(width=.02, rgba=[0,0,0,1], dash=[2.,2.],
                      unresolved=['dash_phase_and_fit_unverified'])
@@ -219,7 +239,8 @@ sys.meta_path.insert(0,NoGeometry())
                 n = node(**kwargs)
                 self.assertEqual(n.get('data-dash-rendering'),'nominal-unverified')
                 self.assertNotIn('stroke-dashoffset',n.attrib)
-        for dash in ((0.,1.),(1.,),(-1.,2.),(float('nan'),1.),(float('inf'),1.),(True,1.)):
+        # A zero gap is invalid; a zero dash is a dot (see the test of dots).
+        for dash in ((1.,0.),(1.,),(-1.,2.),(float('nan'),1.),(float('inf'),1.),(True,1.)):
             with self.subTest(dash=dash), self.assertRaises(ValueError): node(dash=dash)
 
     def test_real_major_profiles_supply_svg_fit_metadata_without_mutating_nominal_styles(self):

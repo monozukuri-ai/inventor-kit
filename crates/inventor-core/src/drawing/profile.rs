@@ -13,7 +13,9 @@ pub(super) struct Profile {
     pub major: u8,
     pub zstd: bool,
     pub document_prefix: usize,
-    pub link_suffix: usize,
+    /// Counted texts after the name of a sheet definition (none through
+    /// major24, where one uninterpreted word follows the name).
+    pub link_texts: usize,
     pub reference_flags: u32,
     pub compact_references: bool,
     pub legacy_fonts: bool,
@@ -147,7 +149,7 @@ pub(super) fn get(major: u8) -> Option<Profile> {
         major,
         zstd: false,
         document_prefix: 30,
-        link_suffix: 4,
+        link_texts: 0,
         reference_flags: 0,
         compact_references: true,
         legacy_fonts: true,
@@ -186,7 +188,7 @@ pub(super) fn get(major: u8) -> Option<Profile> {
         // Production major25 drawings (candidate) use the major26 layouts,
         // except that their view placements have no suffix GUID.
         25 | 26 => {
-            p.link_suffix = 8;
+            p.link_texts = 2;
             p.legacy_fonts = false;
             p.layer_prefix = 21;
             p.view_suffix_guid = major == 26;
@@ -198,7 +200,7 @@ pub(super) fn get(major: u8) -> Option<Profile> {
             // Production major27 drawings keep the 30-byte document prefix of
             // major26 while their SM layouts follow major28.
             p.document_prefix = if major == 27 { 30 } else { 34 };
-            p.link_suffix = 8;
+            p.link_texts = 2;
             p.reference_flags = 0x10;
             p.compact_references = major <= 28;
             p.legacy_fonts = false;
