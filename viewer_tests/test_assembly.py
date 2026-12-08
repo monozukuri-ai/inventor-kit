@@ -70,10 +70,14 @@ class Assemblies(unittest.TestCase):
             scene = self.scene(BUNDLE/'SampleBg.iam', Options(allow_unverified_state=True, allow_partial=allowed,
                                search_roots=(str(BUNDLE/'iPartSample'),)))
             self.assertEqual(len(scene['nodes']), 7)
-            self.assertEqual({o['reason'] for o in scene['omissions']}, {'geometry_unavailable', 'identity_mismatch'})
-            self.assertEqual({tuple(o['path']) for o in scene['omissions']}, {(2,), (4,)})
-            self.assertEqual(scene['assembly']['displayed_instances'], 5 if allowed else 0)
-            self.assertEqual(len(scene['meshes']), 5 if allowed else 0)
+            # The part at (4,) never matches its reference. The part at (2,) has
+            # geometry that cq-acis builds from 0.4.6 on.
+            omitted = {tuple(o['path']): o['reason'] for o in scene['omissions']}
+            self.assertEqual(omitted.pop((4,)), 'identity_mismatch')
+            self.assertIn(omitted, ({}, {(2,): 'geometry_unavailable'}))
+            shown = 6 - len(omitted)
+            self.assertEqual(scene['assembly']['displayed_instances'], shown if allowed else 0)
+            self.assertEqual(len(scene['meshes']), shown if allowed else 0)
             self.assertEqual(scene['nodes'][1]['local_transform_mm'][0][3], 27.5)  # decoded cm -> mm, once
             self.assertTrue(scene['reference_issues'])
             self.assertIn('Subassembly', scene['nodes'][3]['name'])

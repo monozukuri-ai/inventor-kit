@@ -14,7 +14,11 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def installed_viewer(corpus, file='SamplePart.ipt', options=(), parts=1, occurrences=1, omissions=0, drawing=False):
+def installed_viewer(corpus, file='SamplePart.ipt', options=(), parts=1, occurrences=1, omissions=0, drawing=False,
+                     also=()):
+    # ``also`` lists further accepted (parts, omissions) pairs, for a scenario
+    # whose result depends on the cq-acis patch the install resolved. The
+    # returned counts are the observed ones.
     import queue
     import signal
     import threading
@@ -61,8 +65,10 @@ def installed_viewer(corpus, file='SamplePart.ipt', options=(), parts=1, occurre
                 assert display['millimeters_per_unit'] is None
             else:
                 assert scene['stages']['tessellation'] in ('available', 'partial') and len(scene['nodes']) == occurrences
-                assert sum(n['mesh_id'] is not None for n in scene['nodes']) == parts
-                assert len(scene['part']['omissions'] if scene.get('part') else scene['omissions']) == omissions
+                observed = (sum(n['mesh_id'] is not None for n in scene['nodes']),
+                            len(scene['part']['omissions'] if scene.get('part') else scene['omissions']))
+                assert observed in ((parts, omissions), *also)
+                parts, omissions = observed
             if scene['assembly'] is not None:
                 assert scene['assembly']['displayed_instances'] == parts
                 assert scene['assembly']['allow_unverified_state'] is True
@@ -376,9 +382,10 @@ def main():
             cases = {
                 'part': installed_viewer(args.corpus),
                 'assembly': installed_viewer(args.corpus, 'm5-samplebg/Subassembly.iam', ('--allow-unverified-state',)),
+                # One part has geometry that cq-acis builds from 0.4.6 on.
                 'partial_assembly': installed_viewer(args.corpus, 'm5-samplebg/SampleBg.iam',
                     ('--allow-unverified-state', '--allow-partial', '--search-root', str(args.corpus/'m5-samplebg/iPartSample')),
-                    parts=5, occurrences=7, omissions=2),
+                    parts=5, occurrences=7, omissions=2, also=((6, 1),)),
                 'partial_part': installed_viewer(args.corpus, 'INV_nist_ftc_06_asme1_2021.ipt',
                     ('--allow-partial',), parts=1, occurrences=3, omissions=2),
                 'drawing': installed_viewer(args.corpus, 'SampleBg.idw', drawing=True),

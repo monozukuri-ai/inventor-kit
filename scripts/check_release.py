@@ -98,9 +98,12 @@ def viewer_reports(paths, artifacts):
         cases = report['cases']
         if set(cases) != {'part', 'assembly', 'partial_assembly', 'partial_part', 'drawing', 'partial_drawing', 'drawing_major23'}:
             raise ValueError('Missing viewer qualification scenario')
-        for case, counts in [('part', (1, 1, 0)), ('assembly', (1, 1, 0)), ('partial_assembly', (5, 7, 2)), ('partial_part', (1, 3, 2))]:
+        # The partial assembly has one part whose geometry cq-acis builds from
+        # 0.4.6 on: an install that resolved an earlier patch omits it.
+        for case, counts in [('part', {(1, 1, 0)}), ('assembly', {(1, 1, 0)}),
+                             ('partial_assembly', {(5, 7, 2), (6, 7, 1)}), ('partial_part', {(1, 3, 2)})]:
             result = cases[case]
-            if (tuple(result[k] for k in ('displayed_instances', 'occurrences', 'omissions')) != counts
+            if (tuple(result[k] for k in ('displayed_instances', 'occurrences', 'omissions')) not in counts
                     or result['mesh_buffers_fetched'] <= 0 or result['shutdown'] != 'passed'):
                 raise ValueError('Viewer qualification scenario failed')
         for case, status, resources in [('drawing', 'experimental_partial', 3), ('partial_drawing', 'experimental_partial', 3), ('drawing_major23', 'experimental_partial', 27)]:

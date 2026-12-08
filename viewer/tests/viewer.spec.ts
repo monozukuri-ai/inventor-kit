@@ -236,30 +236,40 @@ test('native IAM displays a saved part and its occurrence provenance', async ({ 
   await page.screenshot({ path: info.outputPath('subassembly.png') });
 });
 
+// SampleBg.iam: one occurrence never matches its reference. Another has geometry
+// that cq-acis builds from 0.4.6 on; an earlier patch omits it as well.
+function sampleAssemblyReasons(scene: { omissions: { reason: string }[] }) {
+  const reasons = scene.omissions.map(o => o.reason).sort();
+  expect([['identity_mismatch'], ['geometry_unavailable', 'identity_mismatch']]).toContainEqual(reasons);
+  return reasons;
+}
+
 test('incomplete IAM keeps its tree and reasons without partial permission', async ({ page }) => {
-  await open(page, 'm5-samplebg/SampleBg.iam', ['--allow-unverified-state', '--search-root', resolve(corpus, 'm5-samplebg/iPartSample')]);
+  const url = await open(page, 'm5-samplebg/SampleBg.iam', ['--allow-unverified-state', '--search-root', resolve(corpus, 'm5-samplebg/iPartSample')]);
   await expect(page.getByRole('heading', { name: 'No 3D geometry to display' })).toBeVisible();
   await expect(page.locator('.body-row')).toHaveCount(7);
-  await expect(page.locator('#omissions')).toContainText('identity mismatch');
-  await expect(page.locator('#omissions')).toContainText('geometry unavailable');
+  const reasons = sampleAssemblyReasons(await (await page.request.get(url + 'state.json')).json());
+  for (const reason of reasons) await expect(page.locator('#omissions')).toContainText(reason.replaceAll('_', ' '));
   await expect(page.locator('#diagnostics')).toContainText('--allow-partial');
   expect(await page.locator('.body-row input:enabled').count()).toBe(0);
 });
 
-test('partial IAM renders five parts and isolates an occurrence', async ({ page }, info) => {
+test('partial IAM renders its converted parts and isolates an occurrence', async ({ page }, info) => {
   const url = await open(page, 'm5-samplebg/SampleBg.iam', ['--allow-unverified-state', '--allow-partial', '--search-root', resolve(corpus, 'm5-samplebg/iPartSample')]);
-  await expect(page.locator('#cad')).toHaveAttribute('data-displayed', '5');
+  await expect(page.locator('#cad')).toHaveAttribute('data-displayed', /^[56]$/);
   await expect(page.locator('.body-row')).toHaveCount(7);
   await expect(page.getByLabel('Show Subassembly', { exact: true })).toBeDisabled();
   const scene = await (await page.request.get(url + 'state.json')).json();
-  expect(scene.omissions.map((o: { reason: string }) => o.reason).sort()).toEqual(['geometry_unavailable', 'identity_mismatch']);
+  const displayed = 7 - sampleAssemblyReasons(scene).length;
+  expect(scene.assembly.displayed_instances).toBe(displayed);
+  await expect(page.locator('#cad')).toHaveAttribute('data-displayed', String(displayed));
   const all = await page.locator('#cad canvas').screenshot();
   await page.getByRole('button', { name: 'Cylinder', exact: true }).click();
   await page.getByRole('button', { name: 'Isolate', exact: true }).click();
   await expect(page.locator('.body-row[data-visible="true"]')).toHaveCount(1);
   expect((await page.locator('#cad canvas').screenshot()).equals(all)).toBe(false);
   await page.getByRole('button', { name: 'Show all', exact: true }).click();
-  await expect(page.locator('.body-row[data-visible="true"]')).toHaveCount(5);
+  await expect(page.locator('.body-row[data-visible="true"]')).toHaveCount(displayed);
   expect(await (await page.request.get(url + 'state.json')).json()).toEqual(scene);
   await page.screenshot({ path: info.outputPath('samplebg.png') });
 });

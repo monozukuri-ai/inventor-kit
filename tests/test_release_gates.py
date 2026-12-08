@@ -163,6 +163,11 @@ class ReleaseGates(unittest.TestCase):
             for path, report in zip(paths, reports):
                 path.write_text(json.dumps(report))
             self.assertEqual(viewer_reports(paths, artifacts), 11)
+            # An install that resolved cq-acis 0.4.6 or later shows one more part.
+            later = dict(reports[2]['cases']['partial_assembly'], displayed_instances=6, omissions=1)
+            paths[2].write_text(json.dumps({**reports[2], 'cases': {**reports[2]['cases'], 'partial_assembly': later}}))
+            self.assertEqual(viewer_reports(paths, artifacts), 11)
+            paths[2].write_text(json.dumps(reports[2]))
             browser_report = reports[1]
             for change in ({}, {'status': 'failed'}, {'platform': 'win32'}, {'installed_wheel': False},
                            {'physical_scale_verified': True}, {'real_sheets': 4}):
@@ -188,6 +193,8 @@ class ReleaseGates(unittest.TestCase):
                 {'dependencies': {'ocp-tessellate': '0.0.0'}}, {'cases': {}},
                 {'cases': {**reports[0]['cases'], 'partial_assembly': {
                     **reports[0]['cases']['partial_assembly'], 'displayed_instances': 0}}},
+                {'cases': {**reports[0]['cases'], 'partial_assembly': {
+                    **reports[0]['cases']['partial_assembly'], 'displayed_instances': 6}}},
                 {'cases': {**reports[0]['cases'], 'part': {
                     **reports[0]['cases']['part'], 'shutdown': 'failed'}}},
                 {'cases': {**reports[0]['cases'], 'drawing': {
