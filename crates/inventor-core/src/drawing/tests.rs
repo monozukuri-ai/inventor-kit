@@ -1023,8 +1023,8 @@ fn intermediate_view_layouts_have_two_lists_and_a_suffix_guid() {
         };
         assert!(parse(major, &b).unwrap().is_some());
         assert!(parse(23, &b).is_err());
+        assert!(parse(24, &b).is_err());
         assert!(parse(31, &b).is_err());
-        assert!(parse(24, &b).unwrap().is_none());
         for end in 0..b.len() {
             assert!(parse(major, &b[..end]).is_err());
         }
@@ -1738,7 +1738,7 @@ fn candidate_profiles_frame_production_majors() {
     );
     assert!(!p25.zstd && p25.document_prefix == 30 && p25.link_texts == 2);
     assert!(!p25.legacy_fonts && p25.layer_prefix == 21 && !p25.legacy_records);
-    assert!(p25.views && !p25.view_suffix_guid && p26.view_suffix_guid);
+    assert!(!p25.view_suffix_guid && p26.view_suffix_guid);
     assert_eq!(p25.bitmap, Some(super::profile::BitmapLayout::Rgba));
     assert_eq!(p25.triangle_flags(), Some(0));
     for major in [24, 25, 31] {
@@ -1987,8 +1987,85 @@ fn major25_view_placements_have_no_suffix_guid() {
     let guid = current_view_placement(true);
     assert!(view(25, &guid).is_err());
     assert!(view(26, &guid).unwrap().is_some());
-    // Major24 keeps its view placements undecoded.
-    assert!(view(24, &b).unwrap().is_none());
+}
+
+#[test]
+fn major24_view_placements_frame_like_major23() {
+    // Production major24 drawings store the major23 layout: 32-bit flags, two
+    // reference lists and no suffix GUID.
+    let b = current_view_placement(false);
+    let o = view(24, &b).unwrap().unwrap();
+    assert_eq!(o.proposed_role, "sheet_placement_candidate");
+    assert_eq!(o.layout, "idw-major24-typed-fields-v1");
+    let value = |name: &str| &o.fields.iter().find(|f| f.name == name).unwrap().value;
+    assert!(matches!(value("view_flags_unresolved"), FieldValue::U32(v) if v == &[0]));
+    assert!(matches!(value("view_name_unresolved"), FieldValue::Utf16(s) if s == "Synthetic view"));
+    assert!(matches!(value("view_bitmap_reference"), FieldValue::U32(v) if v == &[0x80000003]));
+    assert!(
+        matches!(value("view_bitmap_bounds"), FieldValue::F64(v) if v == &[-1., -2., 0., 1., 2., 0.])
+    );
+    assert_eq!(o.fields.last().unwrap().source.end_offset, 100 + b.len());
+    for end in 0..b.len() {
+        assert!(view(24, &b[..end]).is_err(), "end {end}");
+    }
+    let mut extra = b.clone();
+    extra.push(0);
+    assert!(view(24, &extra).is_err());
+    // The suffix GUID of majors 26-30 and the older layouts do not frame.
+    assert!(view(24, &current_view_placement(true)).is_err());
+    for tail in [1, 2] {
+        assert!(view(24, &legacy_view_placement(tail)).is_err());
+    }
+}
+
+#[test]
+fn major24_view_caches_frame_like_major23() {
+    // Production major24 drawings store the RGBA cache layout of majors 23,
+    // 25 and 26. Major29 has no cache decoder.
+    let mut b = vec![0; 4];
+    b.extend(15u16.to_le_bytes());
+    b.extend([1, 1]);
+    for n in [2, 3, 0] {
+        word(&mut b, n);
+    }
+    b.push(0);
+    b.extend([0; 2 * 3 * 4]);
+    b.push(1);
+    let cache = |major, bytes: &[u8]| {
+        observed_major(
+            major,
+            "DlSheetSmSegmentType",
+            "02f8872d-11d6-938b-1000-4d979f8d7ab5",
+            bytes,
+            &mut 1000,
+        )
+    };
+    assert_eq!(
+        super::profile::get(24).unwrap().bitmap,
+        Some(super::profile::BitmapLayout::Rgba)
+    );
+    for major in [23, 24, 25] {
+        let o = cache(major, &b).unwrap().unwrap();
+        assert_eq!(o.proposed_role, "stored_view_bitmap_candidate");
+        assert!(matches!(
+            &o.fields.iter().find(|f| f.name == "bitmap_height_width").unwrap().value,
+            FieldValue::U32(v) if v == &[2, 3]
+        ));
+    }
+    for end in 0..b.len() {
+        assert!(cache(24, &b[..end]).is_err(), "end {end}");
+    }
+    // Another marker than the RGBA one, or pixels that do not fill the saved
+    // size, do not frame.
+    let mut marker = b.clone();
+    marker[6] = 0;
+    assert!(cache(24, &marker).is_err());
+    let mut short = b.clone();
+    short.truncate(b.len() - 5);
+    short.push(1);
+    assert!(cache(24, &short).is_err());
+    assert!(super::profile::get(29).unwrap().bitmap.is_none());
+    assert!(cache(29, &b).is_err());
 }
 
 #[test]

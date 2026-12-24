@@ -338,7 +338,7 @@ pub(super) fn decode(
             decoder = super::sheet::placement;
             "sheet_placement_candidate"
         }
-        ("DlSheetSmSegmentType", "8a6d1381-11d1-6b56-6000-38bd861c3cb0") if profile.views => {
+        ("DlSheetSmSegmentType", "8a6d1381-11d1-6b56-6000-38bd861c3cb0") => {
             decoder = super::sheet::view_placement;
             "sheet_placement_candidate"
         }

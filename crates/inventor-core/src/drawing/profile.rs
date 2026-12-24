@@ -21,7 +21,6 @@ pub(super) struct Profile {
     pub legacy_fonts: bool,
     pub layer_prefix: usize,
     pub empty_attributes: bool,
-    pub views: bool,
     /// Majors 15-22 store 16-bit view flags, a 16-bit word between the two
     /// view reference lists and this many unresolved trailing bytes.
     pub legacy_view_tail: Option<usize>,
@@ -155,7 +154,6 @@ pub(super) fn get(major: u8) -> Option<Profile> {
         legacy_fonts: true,
         layer_prefix: 19,
         empty_attributes: true,
-        views: true,
         legacy_view_tail: None,
         view_extra_references: false,
         view_suffix_guid: false,
@@ -180,9 +178,9 @@ pub(super) fn get(major: u8) -> Option<Profile> {
         15..=22 => p.legacy_view_tail = Some(if major == 15 { 1 } else { 2 }),
         24 => {
             p.layer_prefix = 21;
-            // No view-cache fixture for this profile yet. Preserve omissions.
-            p.bitmap = None;
-            p.views = false;
+            // Production major24 drawings store the major23 view placement
+            // and RGBA view cache layouts. No fixture pins them: the regression
+            // input of this profile has no view.
             p.legacy_records = false;
         }
         // Production major25 drawings (candidate) use the major26 layouts,

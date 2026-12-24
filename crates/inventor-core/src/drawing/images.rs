@@ -386,7 +386,8 @@ mod tests {
             .read_to_end(&mut raw)
             .unwrap();
         assert_eq!(raw, [0, 44, 55, 66, 0, 0, 11, 22, 33, 255]);
-        for major in [26, 28] {
+        // Production major24 drawings store the same layout.
+        for major in [24, 26, 28] {
             assert_eq!(
                 view_bitmap_png(&b, major, 1024, &mut 2, &mut 100)
                     .unwrap()
@@ -394,10 +395,10 @@ mod tests {
                 png
             );
         }
-        for major in [24, 29, 31] {
+        for major in [29, 31] {
             assert!(view_bitmap_png(&b, major, 1024, &mut 2, &mut 100).is_err());
         }
-        for major in [23, 26, 28] {
+        for major in [23, 24, 26, 28] {
             for n in 0..b.len() {
                 assert!(view_bitmap_png(&b[..n], major, 1024, &mut 2, &mut 100).is_err());
             }

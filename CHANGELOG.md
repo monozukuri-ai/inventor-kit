@@ -189,3 +189,17 @@ Release notes of published versions are in [docs](docs/README.md)
   work within `max_display_items` ended without a display (`drawing polyline
   point limit exceeded`). Smaller inputs keep a single allowance, and lowering
   the limit lowers every allowance.
+- Saved views of IDW drawings saved by Inventor 2020 (segment major 24)
+  decode. The view placement was not in the decoder table of this profile, so
+  each view was an omission (`sheet_node_not_decoded`) and the saved edges of
+  its display were not reached (`not_reached_from_stored_sheet_bindings`): a
+  sheet showed its border, title block and annotations without the views.
+  Seen on production drawings. The placements store the major 23 layout
+  (32-bit view flags, two reference lists and no suffix GUID), and the saved
+  caches of their views store the RGBA layout of majors 23, 25 and 26.
+  `sheet.views` lists these views (they count against
+  `DrawingLimits.max_views`), and a cache is delivered as a PNG image under the
+  image limits; one that does not frame stays an omission
+  (`view_cache_not_decoded`). No fixture pins the two layouts. The splines and
+  ellipses of this profile are still not decoded, so a view can lack those
+  edges (`display_type_not_decoded`).

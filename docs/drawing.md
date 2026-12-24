@@ -180,7 +180,7 @@ support. Segment major numbers are not Inventor release-year identifiers.
 
 | Segment major | New regression inputs | Saved sheets / views | Display items | View-cache decoder |
 | --- | --- | --- | --- | --- |
-| 24 | `Template_IACS.idw` | 1 / 0 | 70 | Not enabled; model views remain unobserved |
+| 24 | `Template_IACS.idw` | 1 / 0 | 70 | RGBA, observed on production drawings; the regression input has no view |
 | 29 | `Toys-R-Us-Rex.idw` | 1 / 3 | 166 | Not enabled |
 | 28 | `mateolikescats.idw` | 1 / 5 | 1,651 | RGBA; one saved cache observed |
 | 26 | `RespiraWorks.idw`, `starliliko.idw` | 1 / 3 and 1 / 0 | 543 and 90 | RGBA |
@@ -240,7 +240,8 @@ curve comparisons exceed the PDF sample threshold; dash fitting, visibility and
 clipping remain unqualified. All ten
 captures were dirty and eight had missing external models; source hashes and
 before/after document state were preserved. Major24
-has template evidence only. Embedded PNG/JPEG assets are independent of the
+has template evidence only; its view placements and view caches were observed
+on production drawings (below). Embedded PNG/JPEG assets are independent of the
 view-cache decoder. Native unit/state accuracy and independent holdout acceptance
 have not been qualified for these profiles.
 
@@ -264,7 +265,14 @@ layouts (document prefix, sheet-link suffix, font table, layer prefix, RGBA view
 caches, triangle batches with index flags 0, the major26 extended records and
 the border, local display and filled-disk layouts) and frames the
 FBAttributeSegment like major24; its view placements have no suffix GUID, and
-the local display record kept by major23 also frames. The local annotation
+the local display record kept by major23 also frames. Production major24
+drawings store the major23 view placement layout (32-bit view flags, two
+reference lists and no suffix GUID) and the RGBA view cache layout: the
+placements frame, the saved edges of their views are displayed and their saved
+caches are decoded. No fixture pins these two layouts; the splines and
+ellipses of this profile are not decoded, so a view can lack those edges
+(`display_type_not_decoded`).
+The local annotation
 displays of majors 25, 26 and 28 and the local display record kept by major23
 frame on every generation, as does the major26/28 leader display on majors
 11–24, 26 and 28–31; major27 also frames the border placement. Hole notes and

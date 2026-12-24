@@ -1983,6 +1983,36 @@ fn bitmap_placement_requires_a_local_typed_target_and_valid_bounds() {
         .iter()
         .all(|i| !matches!(i.geometry, DisplayGeometry::Image { .. })));
     assert_eq!(unplaced.spaces[0].items.len(), s.spaces[0].items.len() - 1);
+    // A cache record whose layout is not decoded (major29 has no cache
+    // decoder) keeps its view and the saved edges too; a reference to a slot
+    // that holds no record is still rejected.
+    let mut undecoded = make();
+    undecoded.segments[0].observations.pop();
+    assert!(experimental_scene(&undecoded, &Limits::default())
+        .spaces
+        .is_empty());
+    undecoded.segments[0].records.push(RecordInventory {
+        ordinal: 1,
+        type_id: "synthetic".into(),
+        selector_word: 0,
+        type_index: 0,
+        meta_block_source: source(),
+        source: source(),
+        selector_source: source(),
+        trailer_source: source(),
+        references: vec![],
+    });
+    let kept = experimental_scene(&undecoded, &Limits::default());
+    assert_eq!(kept.spaces[0].views.len(), 1);
+    assert!(kept.spaces[0].views[0].image_reference.is_none());
+    assert!(kept.spaces[0].views[0]
+        .diagnostics
+        .contains(&"view_cache_not_decoded"));
+    assert!(kept.spaces[0]
+        .omitted
+        .iter()
+        .any(|o| o.record_ordinal == 1 && o.reason == "view_cache_not_decoded"));
+    assert_eq!(kept.spaces[0].items.len(), s.spaces[0].items.len() - 1);
     let limited = experimental_scene_with_limits(
         &d,
         &Limits::default(),
