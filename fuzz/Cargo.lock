@@ -190,7 +190,7 @@ dependencies = [
 
 [[package]]
 name = "inventor-core"
-version = "0.11.8"
+version = "0.11.9"
 dependencies = [
  "acis-core",
  "cfb",

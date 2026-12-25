@@ -203,3 +203,19 @@ Release notes of published versions are in [docs](docs/README.md)
   (`view_cache_not_decoded`). No fixture pins the two layouts. The splines and
   ellipses of this profile are still not decoded, so a view can lack those
   edges (`display_type_not_decoded`).
+- B-splines and ellipses of IDW drawings saved by Inventor 2020 (segment major
+  24) decode, as do three sheet nodes of that profile: the two that frame with
+  the sketch placement layout and the one that frames with the table display
+  layout. These five record types were not admitted on the profile, so the
+  curved edges of a view were omissions (`display_type_not_decoded`), and each
+  of those nodes was an omission (`sheet_node_not_decoded`) whose lines and
+  texts were not reached (`not_reached_from_stored_sheet_bindings`). Seen on
+  production drawings: the records store the major 23 layouts and frame to
+  their last byte. No fixture pins the layouts on this profile.
+- A stored ellipse whose frame cannot be drawn stays undecoded and is an
+  omission of its own (`display_type_not_decoded`, with a
+  `drawing.fields_unavailable` diagnostic), like a B-spline whose arrays do not
+  validate. Such a record (a radius that is not positive, axes that are not
+  unit and orthogonal, or an angle range that is empty or longer than one
+  turn) decoded and then discarded the display of its whole sheet. This
+  applies to every generation that decodes ellipses.

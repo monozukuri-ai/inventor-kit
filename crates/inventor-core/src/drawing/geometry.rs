@@ -134,5 +134,38 @@ pub(super) fn ellipse(f: &mut Fields<'_, '_>) -> Result<()> {
     if f.r.u8()? != 0 {
         return Err(Error("unknown ellipse suffix".into()));
     }
-    f.r.finish()
+    f.r.finish()?;
+    // A record the display cannot draw discards its sheet. Leave such an
+    // ellipse undecoded, like a spline whose arrays do not validate: the
+    // display then omits this record alone (`display_type_not_decoded`).
+    match f.fields.last().map(|field| &field.value) {
+        Some(FieldValue::F64(values)) if ellipse_frame(values) => Ok(()),
+        _ => Err(Error("degenerate stored ellipse".into())),
+    }
+}
+
+/// Whether the display can draw a stored ellipse (center, two radii, two axes
+/// and an angle range): unit orthogonal axes, positive radii and a nonempty
+/// range of at most one turn. These are the conditions of the scene's curve
+/// geometry, in its order and with its tolerances.
+pub(super) fn ellipse_frame(v: &[f64]) -> bool {
+    if v.len() != 13 {
+        return false;
+    }
+    let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
+    let (axis, minor) = (&v[5..8], &v[8..11]);
+    let normal = [
+        axis[1] * minor[2] - axis[2] * minor[1],
+        axis[2] * minor[0] - axis[0] * minor[2],
+        axis[0] * minor[1] - axis[1] * minor[0],
+    ];
+    (dot(&normal, &normal) - 1.).abs() <= 1e-9
+        && (dot(axis, axis) - 1.).abs() <= 1e-9
+        && dot(&normal, axis).abs() <= 1e-9
+        && (dot(minor, minor) - 1.).abs() <= 1e-9
+        && dot(axis, minor).abs() <= 1e-9
+        && v[3] > 0.
+        && v[4] > 0.
+        && v[12] > v[11]
+        && v[12] - v[11] <= std::f64::consts::TAU + 1e-9
 }

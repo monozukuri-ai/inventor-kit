@@ -30,6 +30,9 @@ assets retain original PNG/JPEG bytes. Supported major23/26/28 splines use the s
 degree, knots, control points, weights and parameter range, sampled into a `polyline`
 with 16 segments per nonempty knot span. This approximation has no general geometric
 error bound. Elliptical arcs retain their center, two axes and angle range as `curve`.
+A stored ellipse whose frame cannot be drawn (a radius that is not positive, axes that are
+not unit and orthogonal, or an angle range that is empty or longer than one turn) stays
+undecoded and is an omission of its own (`display_type_not_decoded`).
 Supported major31 monochrome and major23/26/28 color RGBA view caches are converted
 from stored pixels to PNG, retaining the generated asset hash and original record source. Source spans and omission
 reasons are retained. `drawing.sheet(id)` selects by input-bound ID; duplicate
@@ -240,8 +243,9 @@ curve comparisons exceed the PDF sample threshold; dash fitting, visibility and
 clipping remain unqualified. All ten
 captures were dirty and eight had missing external models; source hashes and
 before/after document state were preserved. Major24
-has template evidence only; its view placements and view caches were observed
-on production drawings (below). Embedded PNG/JPEG assets are independent of the
+has template evidence only; its view placements, view caches and extended
+records were observed on production drawings (below). Embedded PNG/JPEG assets
+are independent of the
 view-cache decoder. Native unit/state accuracy and independent holdout acceptance
 have not been qualified for these profiles.
 
@@ -269,9 +273,10 @@ the local display record kept by major23 also frames. Production major24
 drawings store the major23 view placement layout (32-bit view flags, two
 reference lists and no suffix GUID) and the RGBA view cache layout: the
 placements frame, the saved edges of their views are displayed and their saved
-caches are decoded. No fixture pins these two layouts; the splines and
-ellipses of this profile are not decoded, so a view can lack those edges
-(`display_type_not_decoded`).
+caches are decoded. They also store the major23 layouts of the extended
+records: the B-splines and ellipses of a view and the two sketch placements
+and the table display of a sheet frame and are displayed. No fixture pins
+these layouts on this profile.
 The local annotation
 displays of majors 25, 26 and 28 and the local display record kept by major23
 frame on every generation, as does the major26/28 leader display on majors

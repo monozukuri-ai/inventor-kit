@@ -1629,8 +1629,10 @@ fn major26_revision_section_and_detail_nodes_reject_partial_or_unknown_layouts()
     let mut external = local.clone();
     word(&mut external, 7);
     // The major25 candidate frames the same records with these layouts, and
-    // production major30 drawings store all of them. Production drawings of
-    // further generations store the first and the last one.
+    // production major30 drawings store all of them. Production major24
+    // drawings store the two sketch placements and the table display, and
+    // production drawings of further generations store the first and the last
+    // one.
     for (kind, bytes, role, majors, absent) in [
         (
             "d8727ce0-11d5-d313-1000-1198b78b7ab5",
@@ -1643,22 +1645,22 @@ fn major26_revision_section_and_detail_nodes_reject_partial_or_unknown_layouts()
             "6589a70e-11d1-a4a7-6000-2fa5602d6bb0",
             &placement,
             "sheet_placement_candidate",
-            &[25, 26, 30],
-            &[24, 29, 31],
+            &[24, 25, 26, 30],
+            &[29, 31],
         ),
         (
             "69c12b31-11d2-1c34-6000-1c9feb49cdb0",
             &placement,
             "sheet_placement_candidate",
-            &[25, 26, 30],
-            &[24, 29, 31],
+            &[24, 25, 26, 30],
+            &[29, 31],
         ),
         (
             "4e52b139-11d1-d3ba-6000-46bead9287b0",
             &placement,
             "sheet_local_transformed_display_candidate",
-            &[25, 26, 30],
-            &[24, 29, 31],
+            &[24, 25, 26, 30],
+            &[29, 31],
         ),
         (
             "05a6bf7b-45c2-fb50-9998-0ab04f9c8c86",
@@ -2097,17 +2099,18 @@ fn major25_frames_its_records_with_the_major26_layouts() {
     assert!(sm(25, TRIANGLES_TYPE, &flags8).is_err());
     assert!(sm(27, TRIANGLES_TYPE, &flags8).unwrap().is_some());
 
-    // The major26 extended records, e.g. the DL ellipse.
+    // The major26 extended records, e.g. the DL ellipse (production major24
+    // drawings store it too).
     const ELLIPSE_TYPE: &str = "afd5ceeb-11d1-e071-0008-87a406e5dc09";
     let mut ellipse = vec![0; 26];
     for v in [0f64, 0., 0., 2., 1., 1., 0., 0., 0., 1., 0., 0., 6.] {
         ellipse.extend(v.to_le_bytes());
     }
     ellipse.push(0);
-    for major in [25, 26, 30] {
+    for major in [24, 25, 26, 30] {
         assert!(dl(major, ELLIPSE_TYPE, &ellipse).unwrap().is_some());
     }
-    for major in [24, 29, 31] {
+    for major in [29, 31] {
         assert!(dl(major, ELLIPSE_TYPE, &ellipse).unwrap().is_none());
     }
 
@@ -2281,8 +2284,8 @@ fn large_drawings_earn_allowances_of_the_inflated_byte_budgets() {
 // ---------------------------------------------------------------------------
 // Production drawings of the candidate majors 15-22, 27 and 30 and of majors
 // 23, 24, 29 and 31 store the local annotation displays of majors 25, 26 and
-// 28 with the same layouts, and major30 drawings store the major26-28 spline
-// and ellipse layouts.
+// 28 with the same layouts, and major24 and major30 drawings store the
+// major26-28 spline and ellipse layouts.
 
 #[test]
 fn candidate_majors_frame_the_shared_local_annotation_displays() {
@@ -2470,7 +2473,7 @@ fn major30_frames_the_intermediate_spline_and_ellipse_layouts() {
     let dl = |major, bytes: &[u8]| {
         observed_major(major, "DlSheetDlSegmentType", SPLINE_TYPE, bytes, &mut 1000)
     };
-    for major in [26, 28, 30] {
+    for major in [24, 26, 28, 30] {
         let o = dl(major, &spline).unwrap().unwrap();
         assert_eq!(o.proposed_role, "stored_bspline_candidate");
         for end in 0..spline.len() {
@@ -2480,7 +2483,120 @@ fn major30_frames_the_intermediate_spline_and_ellipse_layouts() {
         extra.push(0);
         assert!(dl(major, &extra).is_err());
     }
-    for major in [24, 29, 31] {
+    for major in [29, 31] {
         assert!(dl(major, &spline).unwrap().is_none());
     }
+}
+
+#[test]
+fn major24_extended_records_frame_like_major23() {
+    // Production major24 drawings store the major23 layouts of the B-spline
+    // and the ellipse (display segment) and of the two sketch placements and
+    // the table display (sheet segment). Each record gives the same fields on
+    // both profiles; majors 29 and 31 keep them undecoded.
+    let mut spline = vec![0; 26];
+    spline[18..22].copy_from_slice(&0x80000001u32.to_le_bytes());
+    for n in [1, 0, 3] {
+        word(&mut spline, n);
+    }
+    spline.extend(1e-9f64.to_le_bytes());
+    for (values, dimension) in [
+        (vec![0f64, 0., 0., 0., 0.5, 1., 1., 1., 1.], 1),
+        (vec![1f64, 0.5, 2., 1., 1.], 1),
+        (
+            vec![
+                0f64, 0., 0.5, 1., 2., 0.25, 2., -1., 0., 3., 1., -0.5, 4., 0., 1.,
+            ],
+            3,
+        ),
+    ] {
+        let count = values.len() / dimension;
+        for n in [count as u32, count as u32, 8] {
+            word(&mut spline, n);
+        }
+        for v in values {
+            spline.extend(v.to_le_bytes());
+        }
+    }
+    spline.extend(1e-12f64.to_le_bytes());
+    for n in [1, 1] {
+        word(&mut spline, n);
+    }
+    // A trimmed range inside the knot domain.
+    for v in [0.125f64, 0.75] {
+        spline.extend(v.to_le_bytes());
+    }
+    let mut ellipse = vec![0; 26];
+    ellipse[18..22].copy_from_slice(&0x80000001u32.to_le_bytes());
+    // The axes of a saved model edge leave the sheet plane.
+    for v in [1f64, 2., 3., 5., 2., 0.6, 0., 0.8, 0., 1., 0., -0.5, 2.5] {
+        ellipse.extend(v.to_le_bytes());
+    }
+    ellipse.push(0);
+    let mut placement = vec![0; 15];
+    for n in [0x30000003, 0, 12] {
+        word(&mut placement, n);
+    }
+    placement.push(1);
+    word(&mut placement, 13);
+    placement.extend(0x8421u16.to_le_bytes());
+    placement.extend(0x7bdeu16.to_le_bytes());
+    placement.push(1);
+    word(&mut placement, 13);
+    for (kind, type_id, bytes, role) in [
+        (
+            "DlSheetDlSegmentType",
+            "d3a55702-11d1-ebbb-62ae-0297584063da",
+            &spline,
+            "stored_bspline_candidate",
+        ),
+        (
+            "DlSheetDlSegmentType",
+            "afd5ceeb-11d1-e071-0008-87a406e5dc09",
+            &ellipse,
+            "stored_ellipse_candidate",
+        ),
+        (
+            "DlSheetSmSegmentType",
+            "69c12b31-11d2-1c34-6000-1c9feb49cdb0",
+            &placement,
+            "sheet_placement_candidate",
+        ),
+        (
+            "DlSheetSmSegmentType",
+            "6589a70e-11d1-a4a7-6000-2fa5602d6bb0",
+            &placement,
+            "sheet_placement_candidate",
+        ),
+        (
+            "DlSheetSmSegmentType",
+            "4e52b139-11d1-d3ba-6000-46bead9287b0",
+            &placement,
+            "sheet_local_transformed_display_candidate",
+        ),
+    ] {
+        let parse = |major, b: &[u8]| observed_major(major, kind, type_id, b, &mut 1000);
+        let pinned = parse(23, bytes).unwrap().unwrap();
+        let o = parse(24, bytes).unwrap().unwrap();
+        assert_eq!(o.proposed_role, role, "{type_id}");
+        assert_eq!(o.layout, "idw-major24-typed-fields-v1");
+        assert_eq!(
+            serde_json::to_string(&o.fields).unwrap(),
+            serde_json::to_string(&pinned.fields).unwrap(),
+            "{type_id}"
+        );
+        for end in 0..bytes.len() {
+            assert!(parse(24, &bytes[..end]).is_err(), "{type_id} end {end}");
+        }
+        let mut extra = bytes.clone();
+        extra.push(0);
+        assert!(parse(24, &extra).is_err(), "{type_id}");
+        for major in [29, 31] {
+            assert!(
+                parse(major, &list_tag_for(major, bytes)).unwrap().is_none(),
+                "{type_id} major {major}"
+            );
+        }
+    }
+    assert!(super::profile::get(24).unwrap().legacy_records);
 }

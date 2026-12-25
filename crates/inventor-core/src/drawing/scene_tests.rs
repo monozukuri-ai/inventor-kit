@@ -735,7 +735,7 @@ fn observed_ellipse_wire_is_exact_and_rejects_unknown_profiles() {
                 work,
             )
         };
-        if !matches!(major, 23 | 26 | 28 | 30) {
+        if !matches!(major, 23 | 24 | 26 | 28 | 30) {
             assert!(decode(&data, &mut 1000).unwrap().is_none());
             continue;
         }
@@ -841,6 +841,152 @@ fn ellipse_basis_radii_and_placement_remain_independent() {
         );
         assert!(geometry(&o, &m, &BTreeMap::new(), &mut 100).is_err());
     }
+}
+
+#[test]
+fn degenerate_ellipse_stays_undecoded_and_is_omitted_alone() {
+    let typ = "afd5ceeb-11d1-e071-0008-87a406e5dc09";
+    let good = [
+        2.,
+        3.,
+        4.,
+        4.,
+        2.,
+        1.,
+        0.,
+        0.,
+        0.,
+        1.,
+        0.,
+        0.,
+        std::f64::consts::FRAC_PI_2,
+    ];
+    let wire = |values: &[f64]| {
+        let mut bytes = vec![0; 26];
+        bytes[18..22].copy_from_slice(&0x80000001u32.to_le_bytes());
+        for v in values {
+            bytes.extend(v.to_le_bytes());
+        }
+        bytes.push(0);
+        bytes
+    };
+    let decode = |values: &[f64], major: u8| {
+        super::super::fields::decode(
+            "DlSheetDlSegmentType",
+            major.into(),
+            typ,
+            2,
+            &wire(values),
+            source(),
+            &mut 1000,
+        )
+    };
+    let drawn = |values: &[f64]| {
+        let o = observation(
+            2,
+            "stored_ellipse_candidate",
+            vec![(
+                "ellipse_center_radii_axes_angles",
+                FieldValue::F64(values.to_vec()),
+            )],
+        );
+        geometry(&o, &IDENTITY, &BTreeMap::new(), &mut 100).is_ok()
+    };
+    let majors = [23, 24, 26, 28, 30];
+    // The decoder admits exactly the ellipses the display draws: a whole turn
+    // and a range that starts below zero are drawn.
+    let mut turn = good;
+    turn[12] = std::f64::consts::TAU;
+    let mut negative = good;
+    negative[11] = -1.;
+    for values in [good, turn, negative] {
+        assert!(drawn(&values));
+        for major in majors {
+            assert!(decode(&values, major).unwrap().is_some(), "major {major}");
+        }
+    }
+    // A zero or negative radius, an axis that is not a unit vector, axes that
+    // are not orthogonal, an empty or reversed range and more than one turn.
+    for changes in [
+        &[(3, 0.)][..],
+        &[(3, -1.)],
+        &[(4, 0.)],
+        &[(5, 2.)],
+        &[(6, 1.)],
+        &[(9, 0.)],
+        &[(8, 0.6), (9, 0.8)],
+        &[(12, 0.)],
+        &[(12, -1.)],
+        &[(12, 7.)],
+    ] {
+        let mut values = good;
+        for &(index, value) in changes {
+            values[index] = value;
+        }
+        assert!(!drawn(&values), "{changes:?}");
+        for major in majors {
+            assert!(decode(&values, major).is_err(), "{changes:?} major {major}");
+        }
+    }
+
+    // In a display the undecoded record is one omission beside the saved line.
+    let record = |ordinal| RecordInventory {
+        ordinal,
+        type_id: typ.into(),
+        selector_word: 0,
+        type_index: 0,
+        meta_block_source: source(),
+        source: source(),
+        selector_source: source(),
+        trailer_source: source(),
+        references: vec![],
+    };
+    let display = || {
+        let mut d = placement_doc();
+        for s in &mut d.segments {
+            s.registry.major = 24;
+        }
+        d.segments[1].observations[0] = group(0, 0, &[0x80000002, 0x80000003]);
+        d.segments[1].records = vec![record(0), record(1), record(2)];
+        d
+    };
+    let mut zero = good;
+    zero[4] = 0.;
+    let mut d = display();
+    assert!(decode(&zero, 24).is_err());
+    let scene = experimental_scene(&d, &Limits::default());
+    assert_eq!(scene.spaces.len(), 1);
+    assert_eq!(scene.spaces[0].items.len(), 1);
+    assert!(scene.spaces[0]
+        .omitted
+        .iter()
+        .any(|o| o.record_ordinal == 2 && o.reason == "display_type_not_decoded"));
+    // The same record with a frame the display draws is a second item.
+    d.segments[1]
+        .observations
+        .push(decode(&good, 24).unwrap().unwrap());
+    let scene = experimental_scene(&d, &Limits::default());
+    assert_eq!(scene.spaces[0].items.len(), 2);
+    assert!(scene.spaces[0]
+        .items
+        .iter()
+        .any(|i| i.record_ordinal == 2 && matches!(i.geometry, DisplayGeometry::Curve { .. })));
+    assert!(scene.spaces[0].omitted.is_empty());
+    // An observation the display rejects discards the sheet, which is why the
+    // decoder must not produce one.
+    let mut d = display();
+    d.segments[1].observations.push(observation(
+        2,
+        "stored_ellipse_candidate",
+        vec![
+            ("owner_reference", w(0x80000001)),
+            (
+                "ellipse_center_radii_axes_angles",
+                FieldValue::F64(zero.to_vec()),
+            ),
+        ],
+    ));
+    assert!(experimental_scene(&d, &Limits::default()).spaces.is_empty());
 }
 
 #[test]

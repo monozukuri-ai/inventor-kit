@@ -225,7 +225,8 @@ mod tests {
     #[test]
     fn spline_profiles_share_exact_arrays_and_reject_malformed_payloads() {
         let b = wire(&[1., std::f64::consts::FRAC_1_SQRT_2, 1.]);
-        for major in [23, 26, 28] {
+        // Production major24 drawings store the same arrays.
+        for major in [23, 24, 26, 28] {
             let o = parse(&b, major, &mut 1000).unwrap().unwrap();
             assert_eq!(o.proposed_role, "stored_bspline_candidate");
             for end in 0..b.len() {
@@ -241,7 +242,7 @@ mod tests {
             assert!(parse(&extra, major, &mut 1000).is_err());
             assert!(parse(&b, major, &mut 0).is_err());
         }
-        for major in [24, 29, 31] {
+        for major in [29, 31] {
             assert!(parse(&b, major, &mut 1000).unwrap().is_none());
         }
     }

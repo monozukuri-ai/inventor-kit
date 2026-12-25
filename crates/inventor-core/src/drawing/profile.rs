@@ -179,9 +179,10 @@ pub(super) fn get(major: u8) -> Option<Profile> {
         24 => {
             p.layer_prefix = 21;
             // Production major24 drawings store the major23 view placement
-            // and RGBA view cache layouts. No fixture pins them: the regression
-            // input of this profile has no view.
-            p.legacy_records = false;
+            // and RGBA view cache layouts, and the major23 layouts of the
+            // extended records (B-spline, ellipse, sketch placements and table
+            // display), so `legacy_records` stays set. No fixture pins them:
+            // the regression input of this profile has no view.
         }
         // Production major25 drawings (candidate) use the major26 layouts,
         // except that their view placements have no suffix GUID.
