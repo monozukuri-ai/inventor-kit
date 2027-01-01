@@ -67,17 +67,22 @@ pub(super) fn apply<'a>(
         return Err(error("invalid display attribute target"));
     }
     style.sources.push(list.source.clone());
+    // Majors 6-8 keep the empty slots of an attribute list as zero entries.
+    let empty_slots = super::profile::get(segment.registry.major)
+        .is_some_and(|profile| profile.empty_attribute_slots());
     let mut seen = BTreeSet::new();
     for entry in &list.fields {
         rse::charge(work, 1)?;
         let FieldValue::U32(refs) = &entry.value else {
             return Err(error("invalid attribute reference"));
         };
-        if entry.name != "attribute_entry"
-            || refs.len() != 1
-            || refs[0] == 0
-            || !seen.insert(refs[0])
-        {
+        if entry.name != "attribute_entry" || refs.len() != 1 {
+            return Err(error("invalid/duplicate attribute entry"));
+        }
+        if refs[0] == 0 && empty_slots {
+            continue;
+        }
+        if refs[0] == 0 || !seen.insert(refs[0]) {
             return Err(error("invalid/duplicate attribute entry"));
         }
         let Some(attr) = nodes.get(&(refs[0] as usize - 1)) else {
@@ -179,7 +184,13 @@ pub(super) fn apply<'a>(
             }
             "stroke_override_candidate" => {
                 let mask = word(attr, "stroke_mask")?;
-                if mask == 8 {
+                let own = super::profile::get(segment.registry.major)
+                    .map_or(8, |profile| profile.stroke_mask());
+                if mask != own {
+                    style.unresolved.push("stroke_mask_not_interpreted");
+                } else if mask == 1 {
+                    early_stroke(attr, &mut style, work)?;
+                } else {
                     let width = floats(attr, "stroke_width", 1)?[0] as f64;
                     // A default sketch style writes -1 for inherited width.
                     // The complete major31 tuple was observed in native
@@ -220,8 +231,6 @@ pub(super) fn apply<'a>(
                         return Err(error("unsupported signed dash sequence"));
                     }
                     style.dash = Some(dashes.iter().map(|x| x.abs()).collect());
-                } else {
-                    style.unresolved.push("stroke_mask_not_interpreted");
                 }
             }
             "display_color_candidate" => {
@@ -311,6 +320,42 @@ pub(super) fn layer_dashes(layer: &PayloadObservation, major: u8) -> Result<Opti
         return Err(error("invalid layer dash lengths"));
     }
     Ok(Some(dash))
+}
+/// The mask-1 stroke override of majors 6-8. With list type 2 it stores the
+/// width and the dash lengths of the object in source units: on production
+/// drawings the lengths are the nominal pattern of the line type scaled by the
+/// width. The other form observed (list type 0, width 1) is not a length; it
+/// keeps the inherited stroke and is flagged.
+fn early_stroke(
+    attr: &PayloadObservation,
+    style: &mut DisplayStyle,
+    work: &mut usize,
+) -> Result<()> {
+    if !matches!(field(attr, "stroke_list_type")?, FieldValue::U16(2)) {
+        style
+            .unresolved
+            .push("stroke_override_form_not_interpreted");
+        return Ok(());
+    }
+    let width = floats(attr, "stroke_width", 1)?[0] as f64;
+    if !width.is_finite() || width <= 0. {
+        return Err(error("invalid stroke override width"));
+    }
+    let FieldValue::F64(dashes) = field(attr, "stroke_dashes")? else {
+        return Err(error("invalid stroke dashes"));
+    };
+    rse::charge(work, dashes.len())?;
+    if dashes.len() % 2 != 0
+        || dashes
+            .iter()
+            .enumerate()
+            .any(|(i, v)| !v.is_finite() || if i % 2 == 0 { *v < 0. } else { *v >= 0. })
+    {
+        return Err(error("unsupported signed dash sequence"));
+    }
+    style.width = Some(width);
+    style.dash = Some(dashes.iter().map(|x| x.abs()).collect());
+    Ok(())
 }
 fn default_sketch_stroke(o: &PayloadObservation) -> Result<bool> {
     Ok(matches!(field(o, "stroke_flags")?, FieldValue::U16(0))

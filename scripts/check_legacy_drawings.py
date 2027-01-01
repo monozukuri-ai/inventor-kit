@@ -1,14 +1,15 @@
-"""Check private IDW drawings of segment majors 11-14 kept in a local directory.
+"""Check private IDW drawings of segment majors 6-14 kept in a local directory.
 
-These Meta6/7 profiles were framed from production drawings without native
-captures, so no regression input is distributed. Point ``--input`` (or the
+These profiles below Meta8 (majors 6-10 in the old container, majors 11-14)
+were framed from production drawings without native captures, so no
+regression input is distributed. Point ``--input`` (or the
 ``INVENTOR_KIT_LEGACY_DRAWINGS`` environment variable) at a local directory.
 Each line of the output names a file only by a SHA-256 prefix and reports
 structural facts: status, segment majors, sheet/item/view counts and the
 diagnostic codes. No decoded text is written.
 
-The check fails when a drawing with a major 11-14 segment raises, reports a
-Meta6/7 layer-marker mismatch, or ends without a stored display while no
+The check fails when a drawing with a major 6-14 segment raises, reports a
+layer-marker mismatch, or ends without a stored display while no
 resource limit was exceeded. It does not qualify units, state or rendering.
 """
 import argparse
@@ -19,7 +20,7 @@ import os
 from pathlib import Path
 import sys
 
-LEGACY_MAJORS = range(11, 15)
+LEGACY_MAJORS = range(6, 15)
 
 
 def check(path):

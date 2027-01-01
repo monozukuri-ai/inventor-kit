@@ -148,6 +148,11 @@ pub struct MetaReferenceTable {
     pub count: usize,
     pub bytes: Vec<u8>,
     pub source: SourceSpan,
+    /// Start of every entry in `bytes` when the entries of the section are
+    /// not fixed-width: section 7 of an old-container drawing, whose entries
+    /// lead with the same 32 bytes as a fixed-width entry. Empty otherwise.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub entry_offsets: Vec<usize>,
 }
 
 #[derive(Debug, Serialize)]
@@ -198,6 +203,8 @@ pub struct OpaqueRegion {
 #[cfg(test)]
 mod layered_tests;
 #[cfg(test)]
+mod legacy_tests;
+#[cfg(test)]
 mod tests;
 
 #[cfg(feature = "fuzzing")]
@@ -210,7 +217,19 @@ pub(crate) fn fuzz_pair(meta_bytes: &[u8], bulk_bytes: &[u8], limits: &crate::Li
     let mut expanded = limits.max_total_inflated_bytes;
     let mut work = limits.max_records;
     let _ = (|| -> crate::Result<()> {
-        let (_, name) = crate::rse::meta_identity(meta_bytes)?;
+        // Old-container streams (Meta3-5) take the framing of a major that
+        // was observed with their version.
+        let legacy = crate::rse::MetaVersions::Legacy;
+        let old_major = match crate::rse::meta_stream_version_of(meta_bytes, legacy) {
+            Ok(3) => Some(6),
+            Ok(4) => Some(9),
+            Ok(_) => Some(10),
+            Err(_) => None,
+        };
+        let (_, name) = match old_major {
+            Some(_) => crate::rse::meta_identity_of(meta_bytes, legacy)?,
+            None => crate::rse::meta_identity(meta_bytes)?,
+        };
         let kind = if name == "DlDocDCSegment" {
             "DlDocDcSegmentType"
         } else if name.starts_with("DLSheet") && name.ends_with("DCSegment") {
@@ -219,8 +238,10 @@ pub(crate) fn fuzz_pair(meta_bytes: &[u8], bulk_bytes: &[u8], limits: &crate::Li
             ""
         };
         // Meta6/7 streams take the layered major14 framing.
-        let layered = crate::rse::meta_stream_version(meta_bytes)? < 8;
-        let major = if layered {
+        let layered = old_major.is_some() || crate::rse::meta_stream_version(meta_bytes)? < 8;
+        let major = if let Some(major) = old_major {
+            major
+        } else if layered {
             14
         } else if bulk_bytes.get(17) == Some(&1) {
             23

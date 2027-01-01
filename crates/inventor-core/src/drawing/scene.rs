@@ -204,13 +204,24 @@ fn table_entry(
     let t = tables
         .next()
         .ok_or_else(|| error("missing display reference table"))?;
-    if tables.next().is_some()
-        || t.count.checked_mul(size) != Some(t.bytes.len())
-        || index >= t.count
-    {
+    // Entries of an old-container section 7 are not fixed-width: each starts
+    // at its recorded offset and leads with the `size` bytes of a fixed entry.
+    let start = if t.entry_offsets.is_empty() {
+        (t.count.checked_mul(size) == Some(t.bytes.len()) && index < t.count).then(|| index * size)
+    } else {
+        let end = index
+            .checked_add(1)
+            .and_then(|next| t.entry_offsets.get(next))
+            .map_or(t.bytes.len(), |next| *next);
+        t.entry_offsets.get(index).copied().filter(|start| {
+            t.entry_offsets.len() == t.count
+                && end <= t.bytes.len()
+                && start.checked_add(size).is_some_and(|entry| entry <= end)
+        })
+    };
+    let (None, Some(start)) = (tables.next(), start) else {
         return Err(error("invalid display reference table/index"));
-    }
-    let start = index * size;
+    };
     let mut source = t.source.clone();
     source.start_offset = source
         .start_offset
@@ -753,6 +764,27 @@ fn geometry_budgeted(
                 filled,
             }))
         }
+        "stored_planar_ellipse_candidate" => {
+            budget.item()?;
+            rse::charge(work, 10)?;
+            let v = doubles(o, "planar_ellipse_center_radii_axes_angles", 10)?;
+            if !super::geometry::planar_ellipse_frame(v) {
+                return Err(error("unsupported stored planar ellipse"));
+            }
+            // The record lies in the plane of the sheet, like the lines and
+            // arcs of its segment (z = 0). Each radius scales its own axis.
+            let center = transform(m, &[v[0], v[1], 0.], 1.)?;
+            let u = transform(m, &[v[4] * v[2], v[5] * v[2], 0.], 0.)?;
+            let w = transform(m, &[v[6] * v[3], v[7] * v[3], 0.], 0.)?;
+            Ok(Some(DisplayGeometry::Curve {
+                center,
+                u,
+                v: w,
+                start: v[8],
+                end: v[9],
+                filled: None,
+            }))
+        }
         _ => Ok(None),
     }
 }
@@ -918,6 +950,18 @@ fn display_branch<'a>(
                 }
             }
         } else if let Some(geometry) = geometry_budgeted(o, &m, fonts, work, budget)? {
+            let mut style = style;
+            // The angle of a planar ellipse is read from its first axis
+            // towards its second. Production drawings do not pin that sense
+            // down (their arcs add up to whole turns in one style), so an
+            // arc that is not the whole ellipse is flagged.
+            if o.proposed_role == "stored_planar_ellipse_candidate"
+                && matches!(&geometry, DisplayGeometry::Curve { start, end, .. }
+                    if end - start < std::f64::consts::TAU - 1e-9)
+            {
+                style.unresolved.push("planar_ellipse_arc_sense_unverified");
+                style.unresolved.sort_unstable();
+            }
             space.items.push(DisplayItem {
                 segment_id: target.registry.id.clone(),
                 record_ordinal: id,
@@ -1165,8 +1209,23 @@ pub fn experimental_scene_with_limits(
                         if bitmap.proposed_role != "stored_view_bitmap_candidate" {
                             return Err(error("invalid view bitmap target"));
                         }
-                        let b = doubles(node, "view_bitmap_bounds", 6)?;
-                        if b[..3].iter().all(|&x| x == f64::MAX)
+                        let bounded = node.fields.iter().any(|f| f.name == "view_bitmap_bounds");
+                        let b = if bounded {
+                            doubles(node, "view_bitmap_bounds", 6)?
+                        } else {
+                            &[]
+                        };
+                        if !bounded {
+                            // Majors 6-10 store no bounds with the placement:
+                            // the cache has no extent to place it with. Keep
+                            // the view without its image.
+                            view.diagnostics.push("view_cache_bounds_absent");
+                            space.omitted.push(Omission {
+                                segment_id: sm.registry.id.clone(),
+                                record_ordinal: id,
+                                reason: "view_cache_bounds_absent",
+                            });
+                        } else if b[..3].iter().all(|&x| x == f64::MAX)
                             && b[3..].iter().all(|&x| x == -f64::MAX)
                         {
                             // The empty box (minimum +MAX, maximum -MAX): the cache

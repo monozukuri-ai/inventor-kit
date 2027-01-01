@@ -208,8 +208,8 @@ fn full_types_ordinals_spans_and_unresolved_references_are_preserved() {
 #[test]
 fn old_majors_and_unknown_kinds_remain_inventory_only() {
     for (major, kind) in [
-        (9, "DlSheetDlSegmentType"),
-        (10, "DlSheetDlSegmentType"),
+        (4, "DlSheetDlSegmentType"),
+        (32, "DlSheetDlSegmentType"),
         (31, "UnqualifiedType"),
     ] {
         let data = mutate(&fixture(), |c| {
@@ -228,6 +228,34 @@ fn old_majors_and_unknown_kinds_remain_inventory_only() {
             serde_json::to_value(d.metadata).unwrap(),
             serde_json::to_value(before.summary.document).unwrap()
         );
+    }
+}
+
+#[test]
+fn old_container_majors_are_not_framed_in_a_schema31_container() {
+    // Majors 5-10 were observed with Meta stream versions 3 to 5 only; the
+    // Meta8 stream of this container is rejected before any decompression.
+    for major in 5..=10 {
+        let data = mutate(&fixture(), |c| {
+            put(
+                c,
+                "/RSeStorage/RSeSegInfo",
+                &registry(&[(
+                    "DLSheet999DLSegment",
+                    major,
+                    [1; 16],
+                    "DlSheetDlSegmentType",
+                )]),
+            )
+        });
+        let d = read(&data);
+        assert_eq!(d.segments[0].status, "unavailable");
+        assert_eq!(
+            d.segments[0].diagnostics[0].code,
+            "drawing.meta_framing_unavailable"
+        );
+        assert!(d.segments[0].records.is_empty());
+        assert_eq!(d.usage.expanded_bytes, 0);
     }
 }
 
@@ -815,7 +843,7 @@ fn added_profiles_require_their_exact_envelope_and_codec() {
         b.extend(zlib(b"synthetic record bytes"));
         assert!(profile::bulk_for_major(&b, major).is_ok());
         assert!(profile::bulk_for_major(&b, 31).is_err());
-        for unknown in [9, 10, 32] {
+        for unknown in [4, 32] {
             assert!(profile::bulk_for_major(&b, unknown).is_err());
             assert!(!profile::admits("DlSheetDlSegmentType", unknown));
         }
@@ -1703,16 +1731,18 @@ fn major26_revision_section_and_detail_nodes_reject_partial_or_unknown_layouts()
 
 #[test]
 fn candidate_profiles_frame_production_majors() {
-    for major in [11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 27, 30] {
+    for major in [
+        5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 25, 27, 30,
+    ] {
         let p = super::profile::get(major).unwrap_or_else(|| panic!("major {major}"));
         assert_eq!(p.major, major);
         assert!(p.candidate());
         assert!(super::profile::name(major).contains("candidate"));
         assert!(p.fields_name().contains("candidate"));
         assert!(super::profile::admits("DlSheetSmSegmentType", major));
-        // Majors 11-22 keep the older view placement layout.
+        // Majors 5-22 keep the older view placement layout.
         let tail = match major {
-            11 => Some(0),
+            5..=11 => Some(0),
             12..=15 => Some(1),
             16..=22 => Some(2),
             _ => None,
@@ -1720,6 +1750,9 @@ fn candidate_profiles_frame_production_majors() {
         assert_eq!(p.legacy_view_tail, tail, "major {major}");
         assert_eq!(p.layered, major <= 14, "major {major}");
         let meta = match major {
+            5..=7 => 3,
+            8 | 9 => 4,
+            10 => 5,
             11 => 6,
             12..=14 => 7,
             _ => 8,
@@ -1729,7 +1762,7 @@ fn candidate_profiles_frame_production_majors() {
     for major in [23, 24, 26, 28, 29, 31] {
         assert!(!super::profile::get(major).unwrap().candidate());
     }
-    for major in [9, 10, 32] {
+    for major in [4, 32] {
         assert!(super::profile::get(major).is_none());
     }
     // 25 shares the major26 layouts except for the view placement suffix GUID,

@@ -310,9 +310,13 @@ pub(super) fn decode(
     source: SourceSpan,
     work: &mut usize,
 ) -> Result<Option<PayloadObservation>> {
-    let major = context.major;
-    let profile = super::profile::get(major)
+    let profile = super::profile::get(context.major)
         .ok_or_else(|| Error("unsupported drawing field profile".into()))?;
+    if !profile.typed() {
+        return Ok(None);
+    }
+    // Majors 6-10 admit the record types of major11.
+    let major = context.major.max(11);
     let decoder: fn(&mut Fields<'_, '_>) -> Result<()>;
     let role = match (kind, type_id) {
         ("DlDocDcSegmentType", "d37c90cb-11d0-fa16-6000-0dbd861c3cb0") => {
@@ -539,7 +543,11 @@ pub(super) fn decode(
         ("DlSheetSmSegmentType", "4e52b139-11d1-d3ba-6000-46bead9287b0")
             if profile.extended_record(type_id) =>
         {
-            decoder = super::sheet::table_display;
+            decoder = if matches!(profile.major, 8..=10) {
+                super::sheet::early_table_display
+            } else {
+                super::sheet::table_display
+            };
             "sheet_local_transformed_display_candidate"
         }
         ("DlSheetSmSegmentType", "d0eee1ba-11d2-1cd5-0008-84ba1088db09") => {
@@ -652,6 +660,12 @@ pub(super) fn decode(
         ) => {
             decoder = super::geometry::group;
             "display_group_candidate"
+        }
+        // Observed on a production major6 drawing. Later majors store the
+        // same record; its reading was not checked there.
+        ("DlSheetDlSegmentType", "4b57dc56-11d2-256f-6000-68b79b49ebb0") if profile.major == 6 => {
+            decoder = super::geometry::planar_ellipse;
+            "stored_planar_ellipse_candidate"
         }
         _ => return Ok(None),
     };

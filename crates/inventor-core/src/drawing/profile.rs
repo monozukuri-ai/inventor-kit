@@ -28,7 +28,7 @@ pub(super) struct Profile {
     pub view_suffix_guid: bool,
     pub bitmap: Option<BitmapLayout>,
     pub legacy_records: bool,
-    /// Majors 11-14 (Meta stream versions 6 and 7) end each class layer and
+    /// Majors 5-14 (Meta stream versions 3 to 7) end each class layer and
     /// nested section of a record with an inline u32 length marker.
     pub layered: bool,
 }
@@ -36,25 +36,103 @@ impl Profile {
     /// Framing observed only on production drawings (no pinned fixture).
     /// Candidates admit prefix fallbacks that pinned profiles keep rejecting.
     pub fn candidate(self) -> bool {
-        matches!(self.major, 11..=22 | 25 | 27 | 30)
+        matches!(self.major, 5..=22 | 25 | 27 | 30)
     }
     /// Meta stream version observed with this profile.
     pub fn meta_version(self) -> u16 {
         match self.major {
+            5..=7 => 3,
+            8 | 9 => 4,
+            10 => 5,
             11 => 6,
             12..=14 => 7,
             _ => 8,
+        }
+    }
+    /// Majors 5-10 were observed only in the old container (RSeDb schemas 12
+    /// to 26), whose Meta streams are versions 3 to 5.
+    pub fn old_container(self) -> bool {
+        self.major <= 10
+    }
+    /// Envelope byte of the B stream, before its codec byte.
+    pub fn bulk_envelope(self) -> u8 {
+        if self.major <= 8 {
+            3
+        } else {
+            4
         }
     }
     /// Byte spans of the 36 bytes between the document's first reference list
     /// and its sheet list. Meta6/7 end a layer after each; production major11/12
     /// drawings place the first boundary four bytes later than major13/14.
     pub fn document_spans(self) -> [usize; 3] {
-        if self.major <= 12 {
-            [16, 4, 16]
-        } else {
-            [12, 8, 16]
+        match self.major {
+            // Production major6-9 drawings end the third span four bytes
+            // earlier.
+            6..=9 => [16, 4, 12],
+            ..=12 => [16, 4, 16],
+            _ => [12, 8, 16],
         }
+    }
+    /// Majors 5-10 (Inventor 5 to 10, Meta stream versions 3 to 5) are framed
+    /// like major11. Typed layouts are established for majors 6-10 only, as
+    /// the major11 layouts with the differences of the methods below; every
+    /// one was observed on production drawings (no pinned fixture).
+    pub fn typed(self) -> bool {
+        self.major != 5
+    }
+    /// Sheet placements of majors 6-8 have no branch byte between the display
+    /// reference and the definition reference.
+    pub fn placement_branch(self) -> bool {
+        self.major > 8
+    }
+    /// View placements of majors 7-10 end after the style word, without the
+    /// bounds of the saved view cache. Major6 follows its neighbour: no
+    /// drawing of that generation with a view placement was observed.
+    pub fn view_bounds(self) -> bool {
+        self.major > 10
+    }
+    /// Unresolved bytes between the two floats of a point marker and the
+    /// marker that ends its layer: none (majors 6-8), one (9-11) or two.
+    pub fn marker_suffix(self) -> usize {
+        match self.major {
+            ..=8 => 0,
+            9..=11 => 1,
+            _ => 2,
+        }
+    }
+    /// Stroke override tail: the floats that end the stroke section and the
+    /// words after it. Majors 6 and 7 store one and one, major8 two and one.
+    pub fn stroke_tail(self) -> (usize, usize) {
+        match self.major {
+            ..=7 => (1, 1),
+            8 => (2, 1),
+            _ => (3, 2),
+        }
+    }
+    /// Saved triangle batches of majors 6-10 end with two words that are not
+    /// always zero; later majors store zeros.
+    pub fn triangle_tail_zero(self) -> bool {
+        self.major > 10
+    }
+    /// Attribute lists of majors 6-8 keep empty slots (zero entries).
+    pub fn empty_attribute_slots(self) -> bool {
+        self.major < 9
+    }
+    /// The mask of the stroke override that carries an object's own width and
+    /// line type. Majors 6-8 have no layer table and store both in a mask-1
+    /// override; later majors are read from mask 8 only.
+    pub fn stroke_mask(self) -> u32 {
+        if self.major < 9 {
+            1
+        } else {
+            8
+        }
+    }
+    /// Major9 layer definitions store 20 more bytes before the name and nest
+    /// the name and the following word as a section.
+    pub fn layer_name_section(self) -> bool {
+        self.major == 9
     }
     /// Production major11/12 text records end after the style index, without
     /// the zero byte later majors store.
@@ -72,7 +150,7 @@ impl Profile {
         self.major > 11
     }
     pub fn layer_flags(self) -> usize {
-        if self.major == 11 {
+        if self.major <= 11 {
             1
         } else {
             3
@@ -81,14 +159,14 @@ impl Profile {
     /// Font entry tail: floats, then unresolved flag bytes.
     pub fn font_tail(self) -> (usize, usize) {
         match self.major {
-            11 => (1, 0),
+            ..=11 => (1, 0),
             _ if self.legacy_fonts => (2, 3),
             _ => (3, 0),
         }
     }
     pub fn triangle_flags(self) -> Option<u32> {
         match self.major {
-            11..=14 | 25 | 26 => Some(0),
+            6..=14 | 25 | 26 => Some(0),
             27..=30 => Some(8),
             _ => None,
         }
@@ -118,6 +196,12 @@ impl Profile {
     }
     pub fn fields_name(self) -> &'static str {
         match self.major {
+            5 => "idw-major5-typed-fields-candidate",
+            6 => "idw-major6-typed-fields-candidate",
+            7 => "idw-major7-typed-fields-candidate",
+            8 => "idw-major8-typed-fields-candidate",
+            9 => "idw-major9-typed-fields-candidate",
+            10 => "idw-major10-typed-fields-candidate",
             11 => "idw-major11-typed-fields-candidate",
             12 => "idw-major12-typed-fields-candidate",
             13 => "idw-major13-typed-fields-candidate",
@@ -167,7 +251,12 @@ pub(super) fn get(major: u8) -> Option<Profile> {
         // (Inventor 11 and 2008-2010, Meta stream versions 6 and 7): the major15
         // layouts with inline layer markers. Their view placements end with
         // one unresolved byte (majors 12-14) or none (major11).
-        11..=14 => {
+        //
+        // Majors 5-10 (old container, Meta stream versions 3 to 5) are framed
+        // the same way. Majors 6-10 take the typed layouts of major11 with
+        // the differences of the methods above; major5 is framed only
+        // (`typed`).
+        5..=14 => {
             p.legacy_view_tail = Some(usize::from(major > 11));
             p.layered = true;
         }
@@ -226,6 +315,12 @@ pub(super) fn get(major: u8) -> Option<Profile> {
 
 pub(super) fn name(major: u8) -> &'static str {
     match major {
+        5 => "idw-rse12-meta3-major5-zlib-framing-candidate",
+        6 => "idw-rse16-meta3-major6-zlib-framing-candidate",
+        7 => "idw-rse16-meta3-major7-zlib-framing-candidate",
+        8 => "idw-rse21-meta4-major8-zlib-framing-candidate",
+        9 => "idw-rse26-meta4-major9-zlib-framing-candidate",
+        10 => "idw-rse26-meta5-major10-zlib-framing-candidate",
         11 => "idw-rse29-meta6-major11-zlib-framing-candidate",
         12 => "idw-rse30-meta7-major12-zlib-framing-candidate",
         13 => "idw-rse30-meta7-major13-zlib-framing-candidate",
@@ -259,8 +354,28 @@ pub(super) fn meta_layout(kind: &str, major: u8) -> crate::rse::MetaLayout {
         "AppSegmentType" if major >= 30 => crate::rse::MetaLayout::PART31,
         _ => crate::rse::MetaLayout::STANDARD,
     };
+    let profile = get(major);
+    let old_container = profile.is_some_and(|p| p.old_container());
     crate::rse::MetaLayout {
-        layered_blocks: get(major).is_some_and(|p| p.layered),
+        layered_blocks: profile.is_some_and(|p| p.layered),
+        versions: if old_container {
+            crate::rse::MetaVersions::Legacy
+        } else {
+            crate::rse::MetaVersions::Current
+        },
+        // Section 7 entries of the old container end with five counted texts
+        // (major5, RSeDb schema 12) or six and a word (majors 6-10).
+        segment_table: match major {
+            5 => crate::rse::SegmentTable::Legacy {
+                texts: 5,
+                word: false,
+            },
+            _ if old_container => crate::rse::SegmentTable::Legacy {
+                texts: 6,
+                word: true,
+            },
+            _ => crate::rse::SegmentTable::Fixed,
+        },
         ..layout
     }
 }
@@ -298,6 +413,7 @@ pub(super) fn bulk(bytes: &[u8]) -> Result<&[u8]> {
 pub(super) fn bulk_for_major(bytes: &[u8], major: u8) -> Result<&[u8]> {
     let mut header = BULK_HEADER;
     let profile = get(major).ok_or_else(|| Error("unsupported drawing B-stream major".into()))?;
+    header[16] = profile.bulk_envelope();
     header[17] = if profile.zstd { 2 } else { 1 };
     if !bytes.starts_with(&header) {
         return Err(Error(format!(

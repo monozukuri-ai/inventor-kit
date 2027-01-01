@@ -338,13 +338,82 @@ annotation circles remain omissions. Their displays are `experimental_partial`
 and nothing about them is qualified. Like every other profile, large drawings
 of these majors depend on the input-size allowances described above.
 
-Other unlisted versions remain unsupported, as do RSeDb schemas below 29.
-Schema 26 and 21 drawings store no RSeSegInfo stream; their longer RSeDb
-streams are not decoded. They use Meta stream versions 5 and 4: version 5
-shares the version 6 header and body grammar, version 4 only its header. They
-end without a stored display.
+Majors 6 to 10 (Inventor 6 to 10) were observed on production drawings in an
+older container and are framed as candidate profiles
+(`idw-rse16-meta3-major6-zlib-framing-candidate` and likewise through
+`idw-rse26-meta5-major10-zlib-framing-candidate`). There every saved state
+lives in a `V<n>` storage of `/RSeStorage`: its RSeDb stream (schemas 12, 16,
+21 and 26) holds a longer header, the documents it names and the segment
+registry itself, and the Meta, B and revision streams sit beside it. There is
+no RSeSegInfo stream. The database stream is read in order to its last byte;
+nothing in it is located by its shape, and it must name the storage it is read
+from. When a drawing holds several storages the highest-numbered one is read
+(`rse.database_storage_selected`; a candidate rule) and the streams of the
+others are listed as `storage_not_selected`. Schema 12 and 16 registry entries
+store one type word, lead each reference with its own word and have neither a
+node list nor a tail; schema 21 entries store one type word; schema 26 entries
+are those of schema 29. The old container is admitted for drawings only.
+
+Their Meta streams are versions 3 (majors 5 to 7), 4 (majors 8 and 9) and 5
+(major 10), selected by the profile before decompression. They share the
+version 6 header and body except for two tables. A row of section 2 is 32
+bytes in version 3, where it leads with the revision identifier itself because
+such drawings store no revision table, and 20 bytes in version 4 (the later
+row and ten unresolved bytes). Entries of section 7 are not fixed-width: each
+leads with the 32 bytes of a later entry, followed by the identifier of the
+database that holds the segment and counted texts, which are framed and never
+opened (`MetaReferenceTable.entry_offsets` lists the entry starts). Revision
+tables of versions 1 and 2 store fixed-width entries: the identity and 4 or 20
+unresolved bytes. B streams keep envelope byte 3 through major 8 and 4 from
+major 9.
+
+Majors 6 to 10 store the layered major11 record layouts with these observed
+differences. The document's third span before its sheet list is four bytes
+shorter on majors 6 to 9. Placements of majors 6 to 8 have no branch byte
+between the display reference and the definition reference. View placements
+end after the style word, without the bounds of the saved view cache, so a
+cache cannot be placed: the view is kept and its image is an omission
+(`view_cache_bounds_absent`). Point markers of majors 6 to 8 end their layer
+right after the two floats. Triangle batches end with two words that are not
+always zero. Attribute lists of majors 6 to 8 keep empty slots as zero
+entries, which are skipped. Major 9 layer definitions store 20 more bytes
+before the name and nest the name and the following word as a section. The
+transformed display admitted with the extended records stores two more words
+on majors 8 to 10.
+
+Majors 6 to 8 store no layer table. An object's own width and line type are in
+a stroke override with mask 1, whose section ends with one float (majors 6 and
+7) or two (major 8) and is followed by one word. With list type 2 it stores
+the width and the dash lengths in source units: on production drawings the
+lengths are the nominal pattern of the line type scaled by the width, and
+chain lines pass through circle centres far more often than continuous lines.
+The other form observed (list type 0, width 1) is not a length; it keeps the
+inherited stroke (`stroke_override_form_not_interpreted`). Later majors are
+still read from mask 8 only.
+
+A production major 6 drawing also stores ellipses in the plane of the sheet as
+a record of its own: ten doubles, the centre, two radii, the axes as the rows
+of a 2x2 matrix and an angle range. It is decoded on major 6 when the axes
+form a reflection, which is what was observed. The radii belong to the rows in
+their order: lines of the same view touch the ellipses at the ends of those
+axes, and none do with the radii exchanged. The sense of the angle was not
+established. The arcs of one ellipse add up to whole turns in one style there,
+so a partial arc is displayed and flagged
+(`planar_ellipse_arc_sense_unverified`). Later majors store the same record;
+it stays undecoded there.
+
+Not read on these majors: color, stroke and boolean attribute records of the
+sheet segment (annotations keep the default color and width), a point record
+of the sheet segment, image placements (a shorter record), some triangle
+batches and stroke overrides with other masks. Major 5 (RSeDb schema 12) is
+framed only: its sheet list, triangle batches and view placements were not
+established, so it ends without a stored display. These displays are
+`experimental_partial` and nothing about them is qualified.
+
+Other unlisted versions remain unsupported, as do other RSeDb schemas and the
+old container for parts and assemblies.
 [check_legacy_drawings.py](../scripts/check_legacy_drawings.py) rechecks a
-local directory of such private drawings (`--input` or
+local directory of private drawings of majors 6 to 14 (`--input` or
 `INVENTOR_KIT_LEGACY_DRAWINGS`); it reports structural counts only and is not
 part of the published regression inputs.
 

@@ -20,7 +20,8 @@ fn opaque(source: SourceSpan, reason: &'static str) -> OpaqueRegion {
     OpaqueRegion { source, reason }
 }
 
-/// Inventory framing from one uniquely identified schema-31 database. All
+/// Inventory framing from one uniquely identified schema-31 database, or from
+/// the selected storage of an old container (`document::selected_database`). All
 /// payloads retain opaque coverage; typed field roles remain unqualified.
 /// A record count is never a sheet/entity count.
 /// No external references are followed. Original metadata remains available for
@@ -144,13 +145,20 @@ fn scan(
             )));
         }
     }
-    if out.metadata.databases.len() != 1
-        || !matches!(out.metadata.databases[0].schema, Some(29..=31))
-        || out.metadata.databases[0].status != "decoded"
-    {
+    let Some(selected) = crate::document::selected_database(&out.metadata.databases) else {
+        let old_container = !out.metadata.databases.is_empty()
+            && out
+                .metadata
+                .databases
+                .iter()
+                .all(|db| db.schema.is_some_and(rse::legacy_schema));
         out.diagnostics.push(diagnostic(
             "drawing.ambiguous_owner",
-            "requires exactly one decoded schema-29, schema-30 or schema-31 database; no database selected",
+            if old_container {
+                "requires every old-container database to decode with one schema in storages of distinct numbers; no database selected"
+            } else {
+                "requires exactly one decoded schema-29, schema-30 or schema-31 database; no database selected"
+            },
             None,
         ));
         for s in streams
@@ -163,10 +171,30 @@ fn scan(
             ));
         }
         return Ok(());
-    }
-    let registry_path = "/RSeStorage/RSeSegInfo";
-    let revision_path = "/RSeStorage/RSeDbRevisionInfo";
-    if let Some(s) = streams.iter().find(|s| s.path == revision_path) {
+    };
+    let database = out.metadata.databases[selected].stream.clone();
+    let schema = out.metadata.databases[selected].schema;
+    // An old-container saved state lives entirely in the storage of its
+    // database, whose stream also holds the registry.
+    let legacy = schema.is_some_and(rse::legacy_schema);
+    let root = if legacy {
+        database.rsplit_once('/').unwrap().0
+    } else {
+        "/RSeStorage"
+    };
+    let versions = if legacy {
+        rse::MetaVersions::Legacy
+    } else {
+        rse::MetaVersions::Current
+    };
+    let registry_path = if legacy {
+        database.as_str()
+    } else {
+        "/RSeStorage/RSeSegInfo"
+    };
+    let revision_path = &format!("{root}/RSeDbRevisionInfo");
+    let template_root = &format!("{root}/Templates");
+    if let Some(s) = streams.iter().find(|s| &s.path == revision_path) {
         let source = span(&id, revision_path, 0, s.bytes as usize, false);
         match stream(file, revision_path, limits.max_stream_bytes)
             .and_then(|b| super::revisions::decode(&b, source.clone(), work))
@@ -179,11 +207,19 @@ fn scan(
             )),
         }
     }
-    let registry = rse::registry_with_grammar(
-        &stream(file, registry_path, limits.max_stream_bytes)?,
-        work,
-        rse::RegistryGrammar::for_schema(out.metadata.databases[0].schema),
-    )?;
+    let registry_bytes = stream(file, registry_path, limits.max_stream_bytes)?;
+    let registry = if legacy {
+        let storage = root.rsplit_once('/').unwrap().1;
+        rse::legacy_database(&registry_bytes, storage, work)?
+            .registry
+            .segments
+    } else {
+        rse::registry_with_grammar(
+            &registry_bytes,
+            work,
+            rse::RegistryGrammar::for_schema(schema),
+        )?
+    };
     let mut registry_ids = BTreeMap::<[u8; 16], Vec<usize>>::new();
     for (index, reg) in registry.iter().enumerate() {
         registry_ids.entry(reg.id).or_default().push(index);
@@ -226,9 +262,9 @@ fn scan(
             continue;
         }
         rse::charge(work, 1)?;
-        let scope = if parent == "/RSeStorage" {
+        let scope = if parent == root {
             "document"
-        } else if parent == "/RSeStorage/Templates" {
+        } else if parent == template_root {
             "template"
         } else {
             "other"
@@ -252,7 +288,7 @@ fn scan(
             continue;
         }
         let result = stream(file, &s.path, limits.max_stream_bytes).and_then(|bytes| {
-            let (key, name) = rse::meta_identity(&bytes)?;
+            let (key, name) = rse::meta_identity_of(&bytes, versions)?;
             entry.id = Some(guid(&key));
             entry.name = Some(name);
             entry.registry_indices = registry_ids.get(&key).cloned().unwrap_or_default();
@@ -325,7 +361,7 @@ fn scan(
             // The block-table grammar follows the Meta stream version; each
             // profile admits only the version it was observed with, before
             // any decompression.
-            let version = rse::meta_stream_version(&bytes)?;
+            let version = rse::meta_stream_version_of(&bytes, versions)?;
             if super::profile::get(reg.major).map(|p| p.meta_version()) != Some(version) {
                 return Err(Error(format!(
                     "Meta stream version {version} does not match the major {} profile",
@@ -400,6 +436,7 @@ fn scan(
                         count: t.count,
                         bytes: t.bytes.clone(),
                         source: span(&id, mpath, t.offset, t.offset + t.bytes.len(), true),
+                        entry_offsets: t.entry_offsets.clone(),
                     })
                     .collect(),
             });
@@ -501,17 +538,30 @@ fn scan(
                 .push(diagnostic(code, e.to_string(), Some(failure_source)));
         }
     }
+    // Storages of the old container that hold other saved states.
+    let other_storages: Vec<String> = out
+        .metadata
+        .databases
+        .iter()
+        .filter(|db| legacy && db.stream != database)
+        .map(|db| format!("{}/", db.stream.rsplit_once('/').unwrap().0))
+        .collect();
     for s in streams
         .iter()
         .filter(|s| s.path.starts_with("/RSeStorage/") && !claimed.contains(&s.path))
     {
-        if s.path == registry_path || s.path == out.metadata.databases[0].stream {
+        if s.path == registry_path || s.path == database {
             continue;
         }
         out.unclaimed_streams.push(opaque(
             span(&id, &s.path, 0, s.bytes as usize, false),
-            if s.path.starts_with("/RSeStorage/Templates/") {
+            if s.path
+                .strip_prefix(template_root.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+            {
                 "template_not_admitted"
+            } else if other_storages.iter().any(|p| s.path.starts_with(p)) {
+                "storage_not_selected"
             } else {
                 "stream_not_framed"
             },

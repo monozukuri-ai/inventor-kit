@@ -17,12 +17,12 @@ pub(super) fn point_marker(f: &mut Fields<'_, '_>) -> Result<()> {
     if f.profile.layered {
         // Meta6/7 end a layer nine (major11) or ten bytes into the trailing
         // bytes, so their Meta8 split (three floats and a short) is not
-        // assumed here.
+        // assumed here. Majors 6-8 end it after the two floats.
         f.floats("marker_parameters_unresolved", 2)?;
-        if f.profile.major == 11 {
-            f.byte("marker_suffix_unresolved")?;
-        } else {
-            f.short("marker_suffix_unresolved")?;
+        match f.profile.marker_suffix() {
+            0 => (),
+            1 => f.byte("marker_suffix_unresolved")?,
+            _ => f.short("marker_suffix_unresolved")?,
         }
         f.layer()?;
         f.word("marker_layer_tail_unresolved")?;
@@ -151,7 +151,8 @@ pub(super) fn placement(f: &mut Fields<'_, '_>) -> Result<()> {
     f.layer()?;
     f.word("display_reference")?;
     f.layer()?;
-    if f.r.u8()? != 1 {
+    // Majors 6-8 close the same empty layer without the branch byte.
+    if f.profile.placement_branch() && f.r.u8()? != 1 {
         return Err(Error("unknown drawing placement branch".into()));
     }
     f.layer()?;
@@ -224,6 +225,20 @@ pub(super) fn table_display(f: &mut Fields<'_, '_>) -> Result<()> {
     f.r.finish()
 }
 
+/// Production major8-10 drawings store two more words after the suffix
+/// reference of this transformed display.
+pub(super) fn early_table_display(f: &mut Fields<'_, '_>) -> Result<()> {
+    placement(f)?;
+    if f.r.u8()? != 1 {
+        return Err(Error("unknown table display suffix".into()));
+    }
+    f.layer()?;
+    f.word("table_suffix_reference_unresolved")?;
+    f.word("table_suffix_second_unresolved")?;
+    f.word("table_suffix_third_unresolved")?;
+    f.r.finish()
+}
+
 pub(super) fn image(f: &mut Fields<'_, '_>) -> Result<()> {
     f.r.skip(15)?;
     f.doubles("image_height_width", 2)?;
@@ -265,7 +280,9 @@ pub(super) fn view_placement(f: &mut Fields<'_, '_>) -> Result<()> {
     f.text("view_name_unresolved")?;
     f.word("view_bitmap_reference")?;
     f.word("view_style_unresolved")?;
-    f.doubles("view_bitmap_bounds", 6)?;
+    if f.profile.view_bounds() {
+        f.doubles("view_bitmap_bounds", 6)?;
+    }
     if f.profile.view_suffix_guid {
         f.r.skip(16)?; // Uninterpreted suffix GUID, retained in the payload source.
     }

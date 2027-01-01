@@ -219,3 +219,32 @@ Release notes of published versions are in [docs](docs/README.md)
   unit and orthogonal, or an angle range that is empty or longer than one
   turn) decoded and then discarded the display of its whole sheet. This
   applies to every generation that decodes ellipses.
+- IDW drawings saved by Inventor 6 to 10 (segment majors 6 to 10) are
+  displayed. They use an older container: every saved state lives in a `V<n>`
+  storage of `/RSeStorage` whose RSeDb stream (schemas 16, 21 and 26) also
+  holds the segment registry, with Meta stream versions 3 to 5 and revision
+  tables of versions 1 and 2, or none. Such a drawing ended without a stored
+  display (`unsupported RSeDb schema`). The database stream is read in order
+  to its last byte and must name the storage it is read from; of several
+  storages the highest-numbered one is read (`rse.database_storage_selected`,
+  a candidate rule) and the streams of the others are listed as
+  `storage_not_selected`. `MetaReferenceTable.entry_offsets` lists the entry
+  starts of a section whose entries are not fixed-width (section 7 of these
+  drawings). The profiles are candidates observed on production drawings: the
+  layered major 11 record layouts with the differences listed in
+  [docs/drawing.md](docs/drawing.md). No fixture pins them. Major 5 (schema
+  12) is framed but ends without a stored display, and the old container
+  stays unsupported for parts and assemblies.
+- Majors 6 to 8 store no layer table: an object's width and line type are read
+  from its stroke override with mask 1 when it stores lengths (list type 2).
+  The other form observed keeps the inherited stroke
+  (`stroke_override_form_not_interpreted`). Later majors are read from mask 8
+  only, as before.
+- Ellipses that a major 6 drawing stores in the plane of its sheet decode (a
+  record type of their own). Only the observed frame is read, a reflection;
+  the sense of the angle was not established, so an arc that is not the whole
+  ellipse is displayed and flagged (`planar_ellipse_arc_sense_unverified`).
+- View placements of majors 6 to 10 store no bounds for the saved view cache:
+  the view is kept and its image is an omission (`view_cache_bounds_absent`).
+- `scripts/check_legacy_drawings.py` also rechecks private drawings of majors
+  6 to 10.

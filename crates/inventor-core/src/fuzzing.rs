@@ -55,6 +55,9 @@ pub fn stream(data: &[u8]) {
             let _ = rse::registry(bytes);
             let mut work = limits.max_records;
             let _ = rse::registry_table_budgeted(bytes, &mut work, true);
+            // The same bytes as an old-container database stream.
+            let mut work = limits.max_records;
+            let _ = rse::legacy_database(bytes, "V1", &mut work);
         }
         3 => {
             crate::assembly::fuzz_ufrx(&mut Reader::new(bytes), &limits);

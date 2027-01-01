@@ -584,6 +584,390 @@ fn layered_rgba_view_caches_close_the_object_key_layer() {
 }
 
 // ---------------------------------------------------------------------------
+// Majors 6-10 (Inventor 6 to 10): the major11 layouts with the differences
+// observed on production drawings. Major5 is framed only.
+
+/// The placement prefix of `major`: majors 6-8 store no branch byte between
+/// the display reference and the definition reference.
+fn early_placement(w: &mut Wire, major: u8, display: u32, definition: u32) {
+    w.word(0).short(5).layer().zeros(8).byte(1).layer();
+    w.word(0x30000003).word(0).layer();
+    w.word(display).layer();
+    if major > 8 {
+        w.byte(1);
+    }
+    w.layer();
+    w.word(definition).short(0x8421).short(0x7bde);
+}
+
+#[test]
+fn early_majors_admit_the_major11_record_types() {
+    for major in 6..=10u8 {
+        let profile = super::profile::get(major).unwrap();
+        assert!(profile.layered && profile.candidate() && profile.typed());
+        assert_eq!(profile.font_tail(), (1, 0));
+        assert_eq!(profile.layer_flags(), 1);
+
+        let mut w = Wire::new(true);
+        header(&mut w, 7, 0x12, 0x80000002);
+        w.doubles(&[1., 2., 0., 3., 4., 0.]);
+        let o = exact(major, DL, LINE, &w, true);
+        assert_eq!(o.proposed_role, "stored_line_candidate");
+
+        let mut w = Wire::new(true);
+        header(&mut w, 8, 0, 0);
+        w.refs(&[0x80000004, 0]).byte(0);
+        exact(major, DL, GROUP, &w, true);
+
+        // Point lists and texts end like major11: no zero suffix.
+        let mut w = Wire::new(true);
+        header(&mut w, 9, 0, 0x80000001);
+        w.word(0x30000002).word(2).word(2).word(0x102);
+        for p in [[0f32, 0., 0.], [5., 6., 0.]] {
+            let s = w.open();
+            w.floats(&p).close(s);
+        }
+        exact(major, DL, POINTS, &w, true);
+        let mut w = Wire::new(true);
+        header(&mut w, 10, 0, 0x80000001);
+        w.wide("A1").doubles(&[1., 2., 0., 1., 0., 0.]);
+        w.short(9).word(0x21);
+        exact(major, SM, TEXT, &w, true);
+
+        // The local annotation displays of major11.
+        let mut w = Wire::new(true);
+        w.word(0).short(6).layer().zeros(8).byte(1).layer();
+        w.word(0x30000003).word(0).layer().word(0x80000004).layer();
+        w.word(7).byte(1).layer().layer();
+        for local in [
+            "5e4e86c7-11d0-fe3f-6000-0dbd351c3cb0",
+            "028c9254-11d1-e176-6000-2bb209e1b5b0",
+            "9b3499d1-11d1-8626-6000-27bd351c3cb0",
+            "c0ca9b69-11d2-54d6-6000-4ab209e1b5b0",
+        ] {
+            let o = exact(major, SM, local, &w, true);
+            assert_eq!(o.proposed_role, "sheet_local_display_candidate");
+        }
+    }
+    // Major5 records are framed, but no typed layout is established.
+    let mut w = Wire::new(true);
+    header(&mut w, 7, 0x12, 0x80000002);
+    w.doubles(&[1., 2., 0., 3., 4., 0.]);
+    assert!(decode(5, DL, LINE, &w.bytes, Some(&w.markers()))
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn early_sheet_placements_drop_the_branch_byte_through_major8() {
+    let space = "f4a2f948-11d1-7bd2-0008-7abdec18db09";
+    let border = "62a8e6a8-11d1-ad4b-6000-108a806bceb0";
+    let sketch = "576520b3-11d1-a496-6000-1b8aeb49cdb0";
+    let view = "8a6d1381-11d1-6b56-6000-38bd861c3cb0";
+    for major in 6..=10u8 {
+        let profile = super::profile::get(major).unwrap();
+        assert_eq!(profile.placement_branch(), major > 8);
+        let mut w = Wire::new(true);
+        early_placement(&mut w, major, 1, 2);
+        w.byte(1).layer().word(2).doubles(&[0., 0., 42., 29.7]);
+        let o = exact(major, SM, space, &w, true);
+        assert!(
+            matches!(value(&o, "origin_and_extent_candidate"), FieldValue::F64(v) if v == &[0., 0., 42., 29.7])
+        );
+        // The other reading of the branch byte does not frame the record.
+        let other = if major > 8 { 8 } else { 9 };
+        assert!(decode(other, SM, space, &w.bytes, Some(&w.markers())).is_err());
+        assert_eq!(
+            decode(11, SM, space, &w.bytes, Some(&w.markers())).is_ok(),
+            major > 8
+        );
+
+        let mut w = Wire::new(true);
+        early_placement(&mut w, major, 3, 4);
+        w.byte(1).layer().word(4).layer().word(4);
+        exact(major, SM, border, &w, true);
+
+        let mut w = Wire::new(true);
+        early_placement(&mut w, major, 3, 4);
+        w.byte(1).layer().word(4);
+        exact(major, SM, sketch, &w, true);
+
+        // Views end after the style word: no cache bounds and no tail byte.
+        assert!(!profile.view_bounds());
+        let mut w = Wire::new(true);
+        early_placement(&mut w, major, 9, 10);
+        w.byte(1).layer().word(10).layer();
+        w.short(0).refs(&[]).short(0x100).refs(&[]).wide("VIEW1");
+        w.word(0).word(1);
+        let o = exact(major, SM, view, &w, true);
+        assert!(matches!(value(&o, "view_name_unresolved"), FieldValue::Utf16(s) if s == "VIEW1"));
+        assert!(o.fields.iter().all(|f| f.name != "view_bitmap_bounds"));
+        w.doubles(&[0.; 6]);
+        assert!(decode(major, SM, view, &w.bytes, Some(&w.markers())).is_err());
+    }
+}
+
+#[test]
+fn early_markers_strokes_and_triangles_keep_their_shorter_tails() {
+    let stroke = "b32bf6ac-11d2-09f4-6000-f99ac5361ab0";
+    for major in 6..=10u8 {
+        let profile = super::profile::get(major).unwrap();
+        // Point markers: majors 6-8 end the layer right after the two floats.
+        let mut w = Wire::new(true);
+        w.word(0).short(12).layer();
+        w.word(0x40000005)
+            .word(0)
+            .word(0)
+            .word(0x80000001)
+            .word(0)
+            .layer();
+        w.doubles(&[1., 2., 0.]).floats(&[1., 0.]);
+        if major > 8 {
+            w.byte(0);
+        }
+        w.layer().word(0);
+        let o = exact(major, SM, MARKER, &w, true);
+        assert_eq!(
+            o.fields
+                .iter()
+                .any(|f| f.name == "marker_suffix_unresolved"),
+            major > 8
+        );
+        let other = if major > 8 { 8 } else { 9 };
+        assert!(decode(other, SM, MARKER, &w.bytes, Some(&w.markers())).is_err());
+
+        // Stroke overrides: fewer floats end the section and one word follows.
+        let (parameters, words) = match major {
+            6 | 7 => (1, 1),
+            8 => (2, 1),
+            _ => (3, 2),
+        };
+        assert_eq!(profile.stroke_tail(), (parameters, words));
+        let mut w = Wire::new(true);
+        w.layer().word(1).layer();
+        let s = w.open();
+        w.short(0)
+            .floats(&[0.5])
+            .short(1)
+            .short(0)
+            .byte(0)
+            .short(2)
+            .short(0);
+        w.floats(&[-10000., 1., 0.][..parameters]).close(s);
+        for n in 0..words {
+            w.word(n as u32 + 5);
+        }
+        let o = exact(major, DL, stroke, &w, true);
+        assert!(
+            matches!(value(&o, "stroke_parameters"), FieldValue::F32(v) if v.len() == parameters)
+        );
+        assert_eq!(
+            o.fields.iter().any(|f| f.name == "stroke_tail_unresolved"),
+            words == 1
+        );
+        assert_eq!(o.fields.iter().any(|f| f.name == "stroke_kind"), words == 2);
+        for other in [7u8, 8, 9] {
+            if super::profile::get(other).unwrap().stroke_tail() != (parameters, words) {
+                assert!(decode(other, DL, stroke, &w.bytes, Some(&w.markers())).is_err());
+            }
+        }
+
+        // Triangle batches end with two words that need not be zero.
+        assert!(!profile.triangle_tail_zero());
+        let mut w = Wire::new(true);
+        header(&mut w, 11, 0, 0x80000001);
+        w.word(0x30000002).word(3).word(3).word(0x102);
+        for p in [[0f32, 0., 0.], [1., 0., 0.], [0., 1., 0.]] {
+            let s = w.open();
+            w.floats(&p).close(s);
+        }
+        w.word(0x30000002)
+            .word(3)
+            .word(3)
+            .word(0)
+            .word(0)
+            .word(1)
+            .word(2);
+        for n in [0x30000002, 0, 0x30000002, 0, 0x105, 0x30000002, 0, 7, 9] {
+            w.word(n);
+        }
+        let o = exact(major, SM, TRIANGLES, &w, true);
+        assert!(
+            matches!(value(&o, "triangle_tail_unresolved"), FieldValue::U32(v) if v == &[7, 9])
+        );
+        assert!(decode(11, SM, TRIANGLES, &w.bytes, Some(&w.markers())).is_err());
+    }
+}
+
+#[test]
+fn early_documents_and_major9_layers_follow_their_major() {
+    let document = "d37c90cb-11d0-fa16-6000-0dbd861c3cb0";
+    let layer = "c1ab98dd-4ed8-5d1f-22c5-51841631b75e";
+    for major in 6..=10u8 {
+        let profile = super::profile::get(major).unwrap();
+        let spans = profile.document_spans();
+        assert_eq!(
+            spans,
+            if major == 10 {
+                [16, 4, 16]
+            } else {
+                [16, 4, 12]
+            }
+        );
+        let mut w = Wire::new(true);
+        w.word(0).short(0x1e).layer().zeros(8).layer().zeros(16);
+        w.wide("Synthetic").refs(&[]);
+        for span in spans {
+            w.zeros(span).layer();
+        }
+        w.refs(&[0x80000007, 0x80000008]);
+        let o = exact(major, "DlDocDcSegmentType", document, &w, false);
+        assert!(matches!(value(&o, "sheet_references_candidate"),
+            FieldValue::U32(v) if v == &[0x80000007, 0x80000008]));
+        let other = if major == 10 { 9 } else { 10 };
+        assert!(decode(
+            other,
+            "DlDocDcSegmentType",
+            document,
+            &w.bytes,
+            Some(&w.markers())
+        )
+        .is_err());
+
+        // Major9 layer definitions nest the name; major10 stores major11's.
+        assert_eq!(profile.layer_name_section(), major == 9);
+        let mut w = Wire::new(true);
+        w.word(0).short(19).layer();
+        if profile.layer_name_section() {
+            w.zeros(profile.layer_prefix + 20);
+            let s = w.open();
+            w.wide("Synthetic layer").zeros(4).close(s);
+            w.zeros(4);
+        } else {
+            w.zeros(profile.layer_prefix)
+                .wide("Synthetic layer")
+                .zeros(6);
+        }
+        w.wide("");
+        w.layer().doubles(&[0.35]).word(0x6dc4);
+        let s = w.open();
+        w.floats(&[0., 0., 0., 1.]).close(s);
+        w.byte(1).doubles(&[1.]).zeros(1);
+        let o = exact(major, "AppSegmentType", layer, &w, true);
+        assert!(matches!(value(&o, "layer_name"), FieldValue::Utf16(s) if s == "Synthetic layer"));
+        assert_eq!(
+            o.fields
+                .iter()
+                .filter(|f| f.name.starts_with("layer_flag_"))
+                .count(),
+            1
+        );
+        if major >= 9 {
+            let other = if major == 9 { 10 } else { 9 };
+            assert!(decode(other, "AppSegmentType", layer, &w.bytes, Some(&w.markers())).is_err());
+        }
+    }
+}
+
+#[test]
+fn early_transformed_displays_store_two_more_words_on_majors_8_to_10() {
+    let transformed = "4e52b139-11d1-d3ba-6000-46bead9287b0";
+    let other = "d0eee1ba-11d2-1cd5-0008-84ba1088db09";
+    for major in 6..=11u8 {
+        let long = matches!(major, 8..=10);
+        let mut short_form = Wire::new(true);
+        early_placement(&mut short_form, major, 0x80000003, 4);
+        short_form.byte(1).layer().word(0x18);
+        let mut long_form = Wire::new(true);
+        early_placement(&mut long_form, major, 0x80000003, 4);
+        long_form.byte(1).layer().word(0x18).word(0x19).word(0xa);
+        let (good, bad) = if long {
+            (&long_form, &short_form)
+        } else {
+            (&short_form, &long_form)
+        };
+        let o = exact(major, SM, transformed, good, true);
+        assert_eq!(o.proposed_role, "sheet_local_transformed_display_candidate");
+        assert!(matches!(value(&o, "display_reference"), FieldValue::U32(v) if v == &[0x80000003]));
+        assert_eq!(
+            o.fields
+                .iter()
+                .filter(|f| f.name.starts_with("table_suffix_"))
+                .count(),
+            if long { 3 } else { 1 }
+        );
+        assert!(decode(major, SM, transformed, &bad.bytes, Some(&bad.markers())).is_err());
+        // The other transformed display keeps the one-word suffix everywhere.
+        exact(major, SM, other, &short_form, true);
+        assert!(decode(
+            major,
+            SM,
+            other,
+            &long_form.bytes,
+            Some(&long_form.markers())
+        )
+        .is_err());
+    }
+}
+
+#[test]
+fn major6_planar_ellipses_are_read_only_in_their_observed_frame() {
+    let ellipse = "4b57dc56-11d2-256f-6000-68b79b49ebb0";
+    let tau = std::f64::consts::TAU;
+    let wire = |values: &[f64]| {
+        let mut w = Wire::new(true);
+        header(&mut w, 7, 0x12, 0x80000002);
+        w.doubles(values);
+        w
+    };
+    // Centre, two radii, the axes as a reflection, an angle range.
+    let closed = [10., 20., 0.5, 0.25, 0., -1., -1., 0., 0., tau];
+    let o = exact(6, DL, ellipse, &wire(&closed), true);
+    assert_eq!(o.proposed_role, "stored_planar_ellipse_candidate");
+    assert!(
+        matches!(value(&o, "planar_ellipse_center_radii_axes_angles"),
+        FieldValue::F64(v) if v == &closed)
+    );
+    assert!(matches!(value(&o, "owner_reference"), FieldValue::U32(v) if v == &[0x80000002]));
+    for axes in [[-1., 0., 0., 1.], [1., 0., 0., -1.], [0.6, 0.8, 0.8, -0.6]] {
+        let mut arc = closed;
+        arc[4..8].copy_from_slice(&axes);
+        arc[8] = 1.5;
+        arc[9] = 1.5 + tau;
+        exact(6, DL, ellipse, &wire(&arc), true);
+    }
+    let rejected = |change: &dyn Fn(&mut [f64; 10])| {
+        let mut values = closed;
+        change(&mut values);
+        let w = wire(&values);
+        decode(6, DL, ellipse, &w.bytes, Some(&w.markers())).is_err()
+    };
+    // A rotation was not observed: whether the axes are rows or columns then
+    // matters, and was not established.
+    assert!(rejected(&|v| v[4..8].copy_from_slice(&[1., 0., 0., 1.])));
+    assert!(rejected(
+        &|v| v[4..8].copy_from_slice(&[0.6, 0.8, -0.8, 0.6])
+    ));
+    assert!(rejected(&|v| v[4..8].copy_from_slice(&[0., -2., -1., 0.])));
+    assert!(rejected(&|v| v[4..8].copy_from_slice(&[0., -1., -0.6, 0.8])));
+    assert!(rejected(&|v| v[2] = 0.));
+    assert!(rejected(&|v| v[3] = -0.25));
+    assert!(rejected(&|v| v[9] = 0.));
+    assert!(rejected(&|v| v[9] = tau + 0.001));
+    assert!(rejected(&|v| v[0] = f64::NAN));
+    // Other majors and the sheet segment do not admit the type.
+    let w = wire(&closed);
+    for major in [7u8, 8, 9, 10, 11] {
+        assert!(decode(major, DL, ellipse, &w.bytes, Some(&w.markers()))
+            .unwrap()
+            .is_none());
+    }
+    assert!(decode(6, SM, ellipse, &w.bytes, Some(&w.markers()))
+        .unwrap()
+        .is_none());
+}
+
+// ---------------------------------------------------------------------------
 // Containers: Meta6/7 block tables, the Meta6 header and older registries.
 
 fn word(out: &mut Vec<u8>, n: u32) {
@@ -881,10 +1265,16 @@ fn schemas_29_and_30_are_drawing_only_and_profiles_require_their_meta_version() 
             assert!(doc.summary.document.segments.is_empty());
         }
     }
-    for schema in [21, 26, 28] {
+    // No reader admits schema 28. Schemas 21 and 26 are those of the old
+    // container, whose database stream this schema 29-31 layout is not.
+    for (schema, status) in [
+        (21, "unavailable"),
+        (26, "unavailable"),
+        (28, "unsupported"),
+    ] {
         let data = container(DRAWING, schema, 13, 7);
         let d = inspect(&data, "synthetic.idw", &Limits::default()).unwrap();
-        assert_eq!(d.metadata.databases[0].status, "unsupported");
+        assert_eq!(d.metadata.databases[0].status, status);
         assert!(d.segments.is_empty());
     }
 }

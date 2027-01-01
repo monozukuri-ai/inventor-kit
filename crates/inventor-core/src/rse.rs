@@ -52,19 +52,40 @@ pub(crate) struct RegistryTable {
 /// drawings saved by Inventor 11, 2008 and 2009) end with two lists of UTF-16 class
 /// names, which are bounded and skipped and never select a segment. Schema 29
 /// node records are 18 bytes instead of 22 (12 bytes after the index words).
+///
+/// The old container (see `legacy_database`) keeps the registry inside its
+/// RSeDb stream. Schema 26 entries are those of schema 29. Schema 21 entries
+/// store one type word instead of two. Schemas 12 and 16 also store one type
+/// word, lead every reference with its own word instead of one word before
+/// the list, and store neither a node list nor a tail: the registry ends with
+/// its last entry.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RegistryGrammar {
     Schema31,
     Schema30,
     Schema29,
+    Schema21,
+    Schema16,
 }
 impl RegistryGrammar {
     pub fn for_schema(schema: Option<u32>) -> Self {
         match schema {
             Some(30) => Self::Schema30,
-            Some(29) => Self::Schema29,
+            Some(26 | 29) => Self::Schema29,
+            Some(21) => Self::Schema21,
+            Some(12 | 16) => Self::Schema16,
             _ => Self::Schema31,
         }
+    }
+    fn type_words(self) -> usize {
+        if matches!(self, Self::Schema21 | Self::Schema16) {
+            1
+        } else {
+            2
+        }
+    }
+    fn short_nodes(self) -> bool {
+        matches!(self, Self::Schema29 | Self::Schema21)
     }
 }
 
@@ -108,6 +129,18 @@ fn registry_table_with_grammar(
     grammar: RegistryGrammar,
 ) -> Result<RegistryTable> {
     let mut r = Reader::new(bytes);
+    let table = registry_entries(&mut r, work, keep_wire, grammar)?;
+    r.finish()?;
+    Ok(table)
+}
+
+/// The registry at the reader's position; offsets are those of its stream.
+fn registry_entries(
+    r: &mut Reader<'_>,
+    work: &mut usize,
+    keep_wire: bool,
+    grammar: RegistryGrammar,
+) -> Result<RegistryTable> {
     let n = r.count(65536)?;
     charge(work, n)?;
     let mut entries = Vec::new();
@@ -121,19 +154,28 @@ fn registry_table_with_grammar(
         charge(work, object_count)?;
         let state_words = [r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?, r.u32()?];
         let kind = r.utf16()?;
-        let type_words = [r.u32()?, r.u32()?];
+        let mut type_words = [r.u32()?, 0];
+        if grammar.type_words() == 2 {
+            type_words[1] = r.u32()?;
+        }
         let version: [u8; 8] = r.take(8)?.try_into().unwrap();
         let major = version[2];
-        let version_state = r.u32()?;
+        let inline_references = grammar == RegistryGrammar::Schema16;
+        let version_state = if inline_references { 0 } else { r.u32()? };
         let mut node_count = 1;
         let mut objects = Vec::new();
         for _ in 0..object_count {
             let start = r.pos;
+            if inline_references {
+                r.u32()?; // The reference's own leading word, retained in its span.
+            }
             let revision_id = r.id()?;
             let flags = r.take(9)?.try_into().unwrap();
             let segment_id = r.id()?;
             let state = r.u32()?;
-            node_count = r.count(1_000_000)?;
+            if !inline_references {
+                node_count = r.count(1_000_000)?;
+            }
             if keep_wire {
                 objects.push(RegistryObject {
                     revision_id,
@@ -155,7 +197,7 @@ fn registry_table_with_grammar(
             let start = r.pos;
             let index = r.u32()?;
             let list_index = r.u16()? as i16;
-            let id = if grammar == RegistryGrammar::Schema29 {
+            let id = if grammar.short_nodes() {
                 r.skip(12)?;
                 [0; 16]
             } else {
@@ -189,27 +231,189 @@ fn registry_table_with_grammar(
         });
     }
     let tail_offset = r.pos;
-    let tail_word = r.u32()?;
+    let mut tail_word = 0;
     let mut identifier_lists = [Vec::new(), Vec::new()];
-    for ids in &mut identifier_lists {
-        let n = r.count(1_000_000)?;
-        charge(work, n)?;
-        for _ in 0..n {
-            if grammar == RegistryGrammar::Schema31 {
-                ids.push(r.id()?);
-            } else {
-                let name = r.utf16()?;
-                charge(work, name.len())?;
+    if grammar != RegistryGrammar::Schema16 {
+        tail_word = r.u32()?;
+        for ids in &mut identifier_lists {
+            let n = r.count(1_000_000)?;
+            charge(work, n)?;
+            for _ in 0..n {
+                if grammar == RegistryGrammar::Schema31 {
+                    ids.push(r.id()?);
+                } else {
+                    let name = r.utf16()?;
+                    charge(work, name.len())?;
+                }
             }
         }
     }
-    r.finish()?;
     Ok(RegistryTable {
         segments: entries,
         tail_offset,
         tail_word,
         identifier_lists,
     })
+}
+
+/// RSeDb schemas of the old container, observed on production drawings of
+/// segment majors 5 to 10. Every stream of a saved state lives in the `V<n>`
+/// storage of its database, and the database stream itself holds the segment
+/// registry; there is no RSeSegInfo stream.
+pub(crate) fn legacy_schema(schema: u32) -> bool {
+    matches!(schema, 12 | 16 | 21 | 26)
+}
+
+pub(crate) struct LegacyDatabase {
+    /// The counted text that ends the schema 29-31 header. Schemas 21 and 26
+    /// store it at the same place; schemas 12 and 16 store none.
+    pub name: Option<String>,
+    pub registry: RegistryTable,
+}
+
+fn skip_utf16(r: &mut Reader<'_>) -> Result<()> {
+    let n = r.count(4096)?;
+    r.skip(n * 2)
+}
+
+/// An old-container database: a header, the documents it names, and the
+/// registry. Candidate grammar, observed on production drawings only (no
+/// pinned fixture). Nothing is located by searching for its shape: every
+/// field is read in order, counted texts and both lists are bounded, and the
+/// registry that follows must end the stream.
+///
+/// ```text
+/// id 16, schema u32
+/// schemas 12, 16:  64 bytes: two [version 8][time 8] pairs, 16 bytes after each
+/// schemas 21, 26:  32 bytes (two such pairs), text, 48 bytes (16 bytes, a
+///                  third pair, the revision identifier of the registry entries)
+/// schema 26:       2 bytes
+/// documents:       count u32 (this database included), next index u32
+///   this database  schema 12:      id 16 (its own), text, storage, 8 bytes, text x 2, 1 byte
+///                  schemas 16, 21: storage, 16 bytes
+///                  schema 26:      storage, 8 bytes, text, 8 bytes
+///   each other     index u32 (ascending, below the next index), id 16, then
+///                  schema 12:      4 bytes, text x 2, 8 bytes, text x 2, 1 byte
+///                  schemas 16-26:  text x 2, 12 bytes, text x 2, 12 bytes
+/// second list:     count u32, next index u32, then per entry
+///                  index u32 (ascending, below the next index), 18 bytes, text,
+///                  20 bytes, text, 4 bytes
+/// registry         (`RegistryGrammar`)
+/// ```
+///
+/// `text` is a counted UTF-16 text. `storage` is one that names the storage of
+/// the database (`V<n>`, or its digits from schema 16 on), so a database is
+/// read only in the storage it was saved in. The fixed-width runs are skipped
+/// without interpretation. Those inside the two lists were zero on the
+/// observed drawings except for small counters; a payload that one of their
+/// words might announce would leave the registry unreadable, which is
+/// reported. The second list was observed non-empty only with schema 21.
+pub(crate) fn legacy_database(
+    bytes: &[u8],
+    storage: &str,
+    work: &mut usize,
+) -> Result<LegacyDatabase> {
+    let mut r = Reader::new(bytes);
+    let id = r.id()?;
+    let schema = r.u32()?;
+    if !legacy_schema(schema) {
+        return Err(Error(format!("unsupported RSeDb schema {schema}")));
+    }
+    let mut name = None;
+    if schema >= 21 {
+        r.skip(32)?;
+        name = Some(r.utf16()?);
+        r.skip(48)?;
+        if schema == 26 {
+            r.skip(2)?;
+        }
+    } else {
+        r.skip(64)?;
+    }
+    let count = r.count(65536)?;
+    let next = r.u32()? as usize;
+    if count == 0 || next < count {
+        return Err(Error("invalid RSeDb document list".into()));
+    }
+    charge(work, count)?;
+    if schema == 12 {
+        if r.id()? != id {
+            return Err(Error(
+                "RSeDb document list does not start with its database".into(),
+            ));
+        }
+        skip_utf16(&mut r)?;
+    }
+    let named = r.utf16()?;
+    if named != storage && Some(named.as_str()) != storage.strip_prefix('V') {
+        return Err(Error("RSeDb names another storage".into()));
+    }
+    match schema {
+        12 => {
+            r.skip(8)?;
+            skip_utf16(&mut r)?;
+            skip_utf16(&mut r)?;
+            r.skip(1)?;
+        }
+        26 => {
+            r.skip(8)?;
+            skip_utf16(&mut r)?;
+            r.skip(8)?;
+        }
+        _ => r.skip(16)?,
+    }
+    let mut previous = 0;
+    for _ in 1..count {
+        let index = r.u32()? as usize;
+        if index <= previous || index >= next {
+            return Err(Error("unordered RSeDb document list".into()));
+        }
+        previous = index;
+        r.skip(16)?; // Database identifier of the referenced file.
+        if schema == 12 {
+            r.skip(4)?;
+            skip_utf16(&mut r)?;
+            skip_utf16(&mut r)?;
+            r.skip(8)?;
+            skip_utf16(&mut r)?;
+            skip_utf16(&mut r)?;
+            r.skip(1)?;
+        } else {
+            skip_utf16(&mut r)?;
+            skip_utf16(&mut r)?;
+            r.skip(12)?;
+            skip_utf16(&mut r)?;
+            skip_utf16(&mut r)?;
+            r.skip(12)?;
+        }
+    }
+    let count = r.count(65536)?;
+    let next = r.u32()? as usize;
+    if next < count {
+        return Err(Error("invalid RSeDb second list".into()));
+    }
+    charge(work, count)?;
+    let mut previous = None;
+    for _ in 0..count {
+        let index = r.u32()? as usize;
+        if previous.is_some_and(|p| index <= p) || index >= next {
+            return Err(Error("unordered RSeDb second list".into()));
+        }
+        previous = Some(index);
+        r.skip(18)?;
+        skip_utf16(&mut r)?;
+        r.skip(20)?;
+        skip_utf16(&mut r)?;
+        r.skip(4)?;
+    }
+    let registry = registry_entries(
+        &mut r,
+        work,
+        false,
+        RegistryGrammar::for_schema(Some(schema)),
+    )?;
+    r.finish()?;
+    Ok(LegacyDatabase { name, registry })
 }
 
 /// Exactly one compressed member, bounded both while streaming and before return.
@@ -294,8 +498,9 @@ pub(crate) fn inflate_budgeted(
 }
 
 pub(crate) struct Meta {
-    /// Meta stream version (6, 7 or 8). Version 6 and 7 block tables also
-    /// list the inline layer markers of each record; see `layered_record_table`.
+    /// Meta stream version (6, 7 or 8; 3, 4 or 5 in the old container).
+    /// Block tables below version 8 also list the inline layer markers of
+    /// each record; see `layered_record_table`.
     pub version: u16,
     pub id: [u8; 16],
     pub name: String,
@@ -322,6 +527,38 @@ pub(crate) struct MetaSection {
     pub count: usize,
     pub offset: usize,
     pub bytes: Vec<u8>,
+    /// Start of every entry in `bytes` when the entries are not fixed-width
+    /// (`SegmentTable::Legacy`); empty otherwise.
+    pub entry_offsets: Vec<usize>,
+}
+
+/// Meta stream versions a caller admits. Versions 3 to 5 exist only in the
+/// old container (`legacy_database`), whose drawing profiles select them;
+/// every other reader keeps rejecting them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MetaVersions {
+    Current,
+    Legacy,
+}
+impl MetaVersions {
+    fn admits(self, version: u16) -> bool {
+        match self {
+            Self::Current => META_STREAM_VERSIONS.contains(&version),
+            Self::Legacy => LEGACY_META_STREAM_VERSIONS.contains(&version),
+        }
+    }
+}
+
+/// Entry grammar of Meta section 7, the table of referenced segments.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SegmentTable {
+    /// Meta 6 to 8: 32 bytes, a segment and a revision identifier. The width
+    /// is checked where an entry is addressed.
+    Fixed,
+    /// Old container: the same two identifiers, the identifier of the
+    /// database that holds the segment, `texts` counted UTF-16 texts and,
+    /// with `word`, a u32. Entries are framed here and never opened.
+    Legacy { texts: usize, word: bool },
 }
 
 /// Bounded layouts selected by the caller's segment profile, never by retrying
@@ -332,10 +569,12 @@ pub(crate) struct MetaLayout {
     pub tagged_section9: bool,
     pub keep_wire_sections: bool,
     pub part31_meta6: bool,
-    /// Drawing profiles of majors 11-14 only: a Meta6/7 block table also
+    /// Drawing profiles of majors 5-14 only: a block table below Meta8 also
     /// lists layer markers, so `Limits::max_records` bounds its records, not
     /// its words.
     pub layered_blocks: bool,
+    pub versions: MetaVersions,
+    pub segment_table: SegmentTable,
 }
 impl MetaLayout {
     pub const STANDARD: Self = Self {
@@ -344,6 +583,8 @@ impl MetaLayout {
         keep_wire_sections: false,
         part31_meta6: false,
         layered_blocks: false,
+        versions: MetaVersions::Current,
+        segment_table: SegmentTable::Fixed,
     };
     pub const DRAWING_DOC_DC: Self = Self {
         type_limit: 4096,
@@ -351,6 +592,8 @@ impl MetaLayout {
         keep_wire_sections: false,
         part31_meta6: false,
         layered_blocks: false,
+        versions: MetaVersions::Current,
+        segment_table: SegmentTable::Fixed,
     };
     pub const DRAWING_SHEET_DC: Self = Self {
         type_limit: 256,
@@ -358,6 +601,8 @@ impl MetaLayout {
         keep_wire_sections: false,
         part31_meta6: false,
         layered_blocks: false,
+        versions: MetaVersions::Current,
+        segment_table: SegmentTable::Fixed,
     };
     pub const PART31: Self = Self {
         type_limit: 256,
@@ -365,6 +610,8 @@ impl MetaLayout {
         keep_wire_sections: true,
         part31_meta6: true,
         layered_blocks: false,
+        versions: MetaVersions::Current,
+        segment_table: SegmentTable::Fixed,
     };
 }
 /// Meta stream versions whose header grammar (8 words, name, id, 3 state words,
@@ -373,12 +620,20 @@ impl MetaLayout {
 /// (production major11 drawings), which stores a fourth state word and a 32-bit
 /// time value between its two timestamps. All three share the body grammar.
 pub(crate) const META_STREAM_VERSIONS: &[u16] = &[6, 7, 8];
+/// Meta stream versions of the old container, observed on production
+/// drawings of majors 5-7 (version 3), 8 and 9 (version 4) and 10 (version 5).
+/// They store the version 6 header. Their body differs in two tables: a row
+/// of section 2 is 32 bytes in version 3 (it leads with the revision
+/// identifier itself) and 20 bytes in version 4 (a revision index, like later
+/// versions, and ten more bytes), and the entries of section 7 are not
+/// fixed-width (`SegmentTable::Legacy`).
+pub(crate) const LEGACY_META_STREAM_VERSIONS: &[u16] = &[3, 4, 5];
 
-fn meta_version(r: &mut Reader<'_>) -> Result<u16> {
+fn meta_version(r: &mut Reader<'_>, versions: MetaVersions) -> Result<u16> {
     let text = r.text()?;
     let version = r.u16()?;
     let expected = format!("RSe Meta Stream Version {version}");
-    if text != expected || !META_STREAM_VERSIONS.contains(&version) {
+    if text != expected || !versions.admits(version) {
         return Err(Error("unsupported RSe meta profile".into()));
     }
     Ok(version)
@@ -386,12 +641,20 @@ fn meta_version(r: &mut Reader<'_>) -> Result<u16> {
 
 /// The Meta stream version, read before any decompression.
 pub(crate) fn meta_stream_version(bytes: &[u8]) -> Result<u16> {
-    meta_version(&mut Reader::new(bytes))
+    meta_stream_version_of(bytes, MetaVersions::Current)
+}
+
+pub(crate) fn meta_stream_version_of(bytes: &[u8], versions: MetaVersions) -> Result<u16> {
+    meta_version(&mut Reader::new(bytes), versions)
 }
 
 pub(crate) fn meta_identity(bytes: &[u8]) -> Result<([u8; 16], String)> {
+    meta_identity_of(bytes, MetaVersions::Current)
+}
+
+pub(crate) fn meta_identity_of(bytes: &[u8], versions: MetaVersions) -> Result<([u8; 16], String)> {
     let mut r = Reader::new(bytes);
-    meta_version(&mut r)?;
+    meta_version(&mut r, versions)?;
     r.skip(16)?;
     let name = r.utf16()?;
     Ok((r.id()?, name))
@@ -419,7 +682,7 @@ pub(crate) fn meta_layout_budgeted(
     layout: MetaLayout,
 ) -> Result<Meta> {
     let mut r = Reader::new(bytes);
-    let version = meta_version(&mut r)?;
+    let version = meta_version(&mut r, layout.versions)?;
     let header_words = [
         r.u16()?,
         r.u16()?,
@@ -433,7 +696,7 @@ pub(crate) fn meta_layout_budgeted(
     let name = r.utf16()?;
     let id = r.id()?;
     let state_words = [r.u32()?, r.u32()?, r.u32()?];
-    let timestamps = if version == 6 {
+    let timestamps = if version <= 6 {
         r.u32()?; // Fourth state word, retained in the opaque header.
         let first = r.text()?;
         r.u32()?; // 32-bit time value, retained in the opaque header.
@@ -462,7 +725,12 @@ pub(crate) fn meta_layout_budgeted(
     let mut reference_sections = Vec::new();
     let mut sections = Vec::new();
     let mut type_fields = Vec::new();
-    for (section, size) in [(1, 4), (2, 10), (3, 28), (4, 28)] {
+    let range_bytes = match version {
+        3 => 32,
+        4 => 20,
+        _ => 10,
+    };
+    for (section, size) in [(1, 4), (2, range_bytes), (3, 28), (4, 28)] {
         let layered = section == 1 && layout.layered_blocks && version < 8;
         // A layered table's words are bounded by the inflated body; its
         // records are checked against max_records below.
@@ -486,6 +754,7 @@ pub(crate) fn meta_layout_budgeted(
                 count: n,
                 offset,
                 bytes: payload.to_vec(),
+                entry_offsets: Vec::new(),
             });
         }
         if section == 2 {
@@ -494,6 +763,7 @@ pub(crate) fn meta_layout_budgeted(
                 count: n,
                 offset,
                 bytes: payload.to_vec(),
+                entry_offsets: Vec::new(),
             });
         }
         if section == 1 {
@@ -590,12 +860,28 @@ pub(crate) fn meta_layout_budgeted(
         if meta6_discriminator {
             part31_meta6(&body[start + 4..end], limits, work)?;
         }
+        let mut entry_offsets = Vec::new();
+        if let (7, SegmentTable::Legacy { texts, word }) = (number, layout.segment_table) {
+            let mut entries = Reader::new(&body[start + 8..end]);
+            for _ in 0..count {
+                entry_offsets.push(entries.pos);
+                entries.skip(48)?;
+                for _ in 0..texts {
+                    skip_utf16(&mut entries)?;
+                }
+                if word {
+                    entries.u32()?;
+                }
+            }
+            entries.finish()?;
+        }
         if matches!(number, 7 | 8 | 10) {
             reference_sections.push(MetaSection {
                 number,
                 count,
                 offset: start + 8,
                 bytes: body[start + 8..end].to_vec(),
+                entry_offsets: entry_offsets.clone(),
             });
         }
         if layout.keep_wire_sections {
@@ -604,6 +890,7 @@ pub(crate) fn meta_layout_budgeted(
                 count,
                 offset: start + 8,
                 bytes: body[start + 8..end].to_vec(),
+                entry_offsets,
             });
         }
         end = start;
@@ -811,8 +1098,8 @@ pub(crate) fn record_table(
     framed_records(data, meta, major, work, keep_references, false)
 }
 
-/// Meta6/7 framing, admitted only by drawing profiles that expect it. Production
-/// drawings saved by Inventor 11 and 2008-2010 end every class layer and nested
+/// Framing below Meta8, admitted only by drawing profiles that expect it. Production
+/// drawings saved through Inventor 2010 end every class layer and nested
 /// section of a record with a u32 marker holding the section's byte length;
 /// the block table lists the same values after the record's length word, in
 /// section pre-order. Those words are not record slots: stored references
@@ -924,8 +1211,14 @@ mod meta_version_tests {
         for version in [6u16, 7, 8] {
             let bytes = header(&format!("RSe Meta Stream Version {version}"), version);
             let mut r = Reader::new(&bytes);
-            assert_eq!(meta_version(&mut r).unwrap(), version);
+            assert_eq!(
+                meta_version(&mut r, MetaVersions::Current).unwrap(),
+                version
+            );
             assert_eq!(r.pos, bytes.len());
+            // The old container admits none of them.
+            assert!(meta_version(&mut Reader::new(&bytes), MetaVersions::Legacy).is_err());
+            assert!(meta_stream_version_of(&bytes, MetaVersions::Legacy).is_err());
         }
         for (text, version) in [
             ("RSe Meta Stream Version 5", 5u16),
@@ -936,7 +1229,31 @@ mod meta_version_tests {
         ] {
             let bytes = header(text, version);
             assert!(
-                meta_version(&mut Reader::new(&bytes)).is_err(),
+                meta_version(&mut Reader::new(&bytes), MetaVersions::Current).is_err(),
+                "{text} / {version}"
+            );
+        }
+    }
+    #[test]
+    fn old_container_versions_are_admitted_only_on_request() {
+        for version in [3u16, 4, 5] {
+            let bytes = header(&format!("RSe Meta Stream Version {version}"), version);
+            let mut r = Reader::new(&bytes);
+            assert_eq!(meta_version(&mut r, MetaVersions::Legacy).unwrap(), version);
+            assert_eq!(r.pos, bytes.len());
+            // Parts, assemblies and schema 29-31 drawings keep rejecting them.
+            assert!(meta_stream_version(&bytes).is_err());
+            assert!(meta_identity(&bytes).is_err());
+            assert!(meta(&bytes, &Limits::default()).is_err());
+        }
+        for (text, version) in [
+            ("RSe Meta Stream Version 2", 2u16),
+            ("RSe Meta Stream Version 3", 4),
+            ("RSe Meta Stream Version 5", 3),
+        ] {
+            let bytes = header(text, version);
+            assert!(
+                meta_version(&mut Reader::new(&bytes), MetaVersions::Legacy).is_err(),
                 "{text} / {version}"
             );
         }

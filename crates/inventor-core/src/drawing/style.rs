@@ -80,9 +80,18 @@ pub(super) fn layer(f: &mut Fields<'_, '_>) -> Result<()> {
     f.word("header_flags")?;
     f.short("object_id")?;
     f.layer()?;
-    f.r.skip(f.profile.layer_prefix)?;
-    f.text("layer_name")?;
-    f.r.skip(6)?;
+    if f.profile.layer_name_section() {
+        f.r.skip(f.profile.layer_prefix + 20)?;
+        let section = f.open();
+        f.text("layer_name")?;
+        f.r.skip(4)?;
+        f.close(section)?;
+        f.r.skip(4)?;
+    } else {
+        f.r.skip(f.profile.layer_prefix)?;
+        f.text("layer_name")?;
+        f.r.skip(6)?;
+    }
     f.text("layer_origin")?;
     f.layer()?;
     f.doubles("layer_width", 1)?;
@@ -116,10 +125,17 @@ pub(super) fn stroke(f: &mut Fields<'_, '_>) -> Result<()> {
         return Err(Error("stroke pattern count limit".into()));
     }
     f.doubles("stroke_dashes", n)?;
-    f.floats("stroke_parameters", 3)?;
+    let (parameters, words) = f.profile.stroke_tail();
+    f.floats("stroke_parameters", parameters)?;
     f.close(section)?;
-    f.word("stroke_pattern_copy")?;
-    f.word("stroke_kind")?;
+    if words == 2 {
+        f.word("stroke_pattern_copy")?;
+        f.word("stroke_kind")?;
+    } else {
+        // Majors 6-8 store one word. Which of the two later words it is was
+        // not established.
+        f.word("stroke_tail_unresolved")?;
+    }
     f.r.finish()
 }
 pub(super) fn color(f: &mut Fields<'_, '_>) -> Result<()> {

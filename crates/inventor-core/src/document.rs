@@ -144,12 +144,86 @@ fn database_paths(streams: &[StreamInfo]) -> Vec<&StreamInfo> {
         })
         .collect()
 }
+/// The number of the `V<n>` storage that holds a database stream.
+fn storage_number(path: &str) -> Option<u64> {
+    path.split('/').nth(2)?.strip_prefix('V')?.parse().ok()
+}
+/// The database whose saved state is read. A schema 29-31 container has one
+/// database. Every `V<n>` storage of the old container (`rse::legacy_database`)
+/// holds one saved state of its own; the highest-numbered storage is read.
+/// That choice is a candidate rule: a production drawing with two storages
+/// names the higher-numbered one first in its version list, with the later
+/// save time. All databases must still decode with one schema, and two
+/// storages with one number select nothing.
+pub(crate) fn selected_database(databases: &[DatabaseInfo]) -> Option<usize> {
+    let schema = databases.first()?.schema?;
+    if !databases
+        .iter()
+        .all(|db| db.status == "decoded" && db.schema == Some(schema))
+    {
+        return None;
+    }
+    if !rse::legacy_schema(schema) {
+        return (databases.len() == 1 && matches!(schema, 29..=31)).then_some(0);
+    }
+    let numbers = databases
+        .iter()
+        .map(|db| storage_number(&db.stream))
+        .collect::<Option<Vec<_>>>()?;
+    let newest = *numbers.iter().max()?;
+    let mut holders = numbers.iter().enumerate().filter(|(_, n)| **n == newest);
+    let (index, _) = holders.next()?;
+    holders.next().is_none().then_some(index)
+}
 fn property_path(path: &str) -> bool {
     let parts = path.trim_start_matches('/').split('/').collect::<Vec<_>>();
     parts.last().is_some_and(|s| s.starts_with('\u{5}'))
         || (parts.last() == Some(&"CONTENTS")
             && parts.len() > 1
             && parts[parts.len() - 2].starts_with('\u{5}'))
+}
+/// Record a decoded registry and reconcile the document kind it implies.
+fn admit_registry(
+    info: &mut DocumentInfo,
+    kind: Option<&str>,
+    source_id: &str,
+    path: &str,
+    source: Option<SourceSpan>,
+    entries: &[rse::Segment],
+) {
+    info.stages.registry = "decoded";
+    for entry in entries {
+        info.segments.push(SegmentInfo {
+            name: entry.name.clone(),
+            kind: entry.kind.clone(),
+            id: property::guid(&entry.id),
+            major: entry.major,
+            source: SourceSpan::stream(source_id, path, entry.start_offset, entry.end_offset),
+        });
+    }
+    let registry_kind = if entries.iter().any(|s| s.kind == "AmDcSegmentType") {
+        Some("assembly")
+    } else if entries.iter().any(|s| s.kind == "PmBrepSegmentType") {
+        Some("part")
+    } else {
+        None
+    };
+    if let Some(registry_kind) = registry_kind {
+        if kind.is_some_and(|k| k != registry_kind) {
+            info.identification.kind = "unknown".into();
+            info.identification.status = "conflicting";
+            info.diagnostics.push(Diagnostic::new(
+                "document.kind_conflict",
+                "warning",
+                "Root CLSID and registry document kind disagree; geometry is not admitted",
+                source,
+            ));
+        } else if kind.is_none() {
+            info.identification.kind = registry_kind.into();
+            info.identification.status = "identified";
+            info.identification.basis = "rse_registry";
+        }
+    }
 }
 pub(crate) fn inspect(
     file: &mut cfb::CompoundFile<Cursor<&[u8]>>,
@@ -296,6 +370,8 @@ pub(crate) fn inspect(
             }
         }
     }
+    // Registries of old-container databases, by database index.
+    let mut stored_registries = Vec::new();
     for db in database_paths(streams) {
         let mut entry = DatabaseInfo {
             stream: db.path.clone(),
@@ -310,6 +386,17 @@ pub(crate) fn inspect(
             r.skip(16)?;
             let schema = r.u32()?;
             entry.schema = Some(schema);
+            // The old container is admitted for drawings only: its database
+            // stream holds the registry and must be read to its end. Parts
+            // and assemblies keep failing below.
+            if kind == Some("drawing") && rse::legacy_schema(schema) {
+                let storage = db.path.split('/').nth(2).unwrap_or_default();
+                let database = rse::legacy_database(&data, storage, &mut { usize::MAX })?;
+                entry.name = database.name;
+                entry.status = "decoded";
+                stored_registries.push((info.databases.len(), database.registry.segments));
+                return Ok(());
+            }
             // Schemas 29 and 30 share this header and the registry entry
             // grammar (production drawings saved by Inventor 11, 2008 and 2009). They
             // are admitted for drawings only; parts and assemblies keep
@@ -338,12 +425,45 @@ pub(crate) fn inspect(
     // A shared grammar permits inventory, not selection of a database/state.
     // Every database must be present and decoded; do not ignore failed entries.
     let schema = info.databases.first().and_then(|db| db.schema);
-    if !info.databases.is_empty()
+    let uniform = !info.databases.is_empty()
         && info
             .databases
             .iter()
-            .all(|db| db.status == "decoded" && db.schema == schema)
-    {
+            .all(|db| db.status == "decoded" && db.schema == schema);
+    if uniform && schema.is_some_and(rse::legacy_schema) {
+        // Old container: the registry of the selected database was read with it.
+        match selected_database(&info.databases) {
+            Some(index) => {
+                info.geometry_profile.rse_db_schema = schema;
+                let path = info.databases[index].stream.clone();
+                let source = Some(info.databases[index].source.clone());
+                let entries = stored_registries
+                    .into_iter()
+                    .find(|(i, _)| *i == index)
+                    .map(|(_, entries)| entries)
+                    .unwrap_or_default();
+                admit_registry(&mut info, kind, source_id, &path, source, &entries);
+                registry = entries;
+                if info.databases.len() > 1 {
+                    info.diagnostics.push(Diagnostic::new(
+                        "rse.database_storage_selected",
+                        "info",
+                        format!(
+                            "Every storage of the old container holds one saved state; the highest-numbered of {} is read (candidate rule)",
+                            info.databases.len()
+                        ),
+                        Some(info.databases[index].source.clone()),
+                    ));
+                }
+            }
+            None => info.diagnostics.push(Diagnostic::new(
+                "rse.database_selection_unavailable",
+                "warning",
+                "Old-container storages must carry distinct version numbers; no database is selected",
+                None,
+            )),
+        }
+    } else if uniform {
         info.geometry_profile.rse_db_schema = schema;
         let grammar = rse::RegistryGrammar::for_schema(schema);
         let path = "/RSeStorage/RSeSegInfo";
@@ -355,39 +475,7 @@ pub(crate) fn inspect(
             .and_then(|b| rse::registry_with_grammar(&b, &mut { usize::MAX }, grammar))
         {
             Ok(entries) => {
-                info.stages.registry = "decoded";
-                for entry in &entries {
-                    info.segments.push(SegmentInfo {
-                        name: entry.name.clone(),
-                        kind: entry.kind.clone(),
-                        id: property::guid(&entry.id),
-                        major: entry.major,
-                        source: SourceSpan::stream(
-                            source_id,
-                            path,
-                            entry.start_offset,
-                            entry.end_offset,
-                        ),
-                    });
-                }
-                let registry_kind = if entries.iter().any(|s| s.kind == "AmDcSegmentType") {
-                    Some("assembly")
-                } else if entries.iter().any(|s| s.kind == "PmBrepSegmentType") {
-                    Some("part")
-                } else {
-                    None
-                };
-                if let Some(registry_kind) = registry_kind {
-                    if kind.is_some_and(|k| k != registry_kind) {
-                        info.identification.kind = "unknown".into();
-                        info.identification.status = "conflicting";
-                        info.diagnostics.push(Diagnostic::new("document.kind_conflict", "warning", "Root CLSID and registry document kind disagree; geometry is not admitted", source));
-                    } else if kind.is_none() {
-                        info.identification.kind = registry_kind.into();
-                        info.identification.status = "identified";
-                        info.identification.basis = "rse_registry";
-                    }
-                }
+                admit_registry(&mut info, kind, source_id, path, source, &entries);
                 registry = entries;
                 if info.databases.len() > 1 {
                     info.diagnostics.push(Diagnostic::new(

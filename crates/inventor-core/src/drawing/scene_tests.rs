@@ -97,6 +97,7 @@ fn table(section: u8, bytes: Vec<u8>, size: usize) -> MetaReferenceTable {
         count: bytes.len() / size,
         source: SourceSpan::stream("synthetic", "/M", 0, bytes.len()),
         bytes,
+        entry_offsets: vec![],
     }
 }
 fn placement_doc() -> DrawingInventory {
@@ -2186,4 +2187,233 @@ fn bitmap_placement_requires_a_local_typed_target_and_valid_bounds() {
             "mutation {mutation}"
         );
     }
+}
+
+#[test]
+fn empty_attribute_slots_are_skipped_only_on_the_majors_that_store_them() {
+    for major in [6u8, 7, 8, 9, 11, 31] {
+        let mut d = placement_doc();
+        for segment in &mut d.segments {
+            segment.registry.major = major;
+        }
+        attach_attribute(
+            &mut d,
+            1,
+            observation(
+                101,
+                "display_boolean_candidate",
+                vec![
+                    ("attribute_mask", w(4)),
+                    ("attribute_boolean", FieldValue::U8(1)),
+                ],
+            ),
+        );
+        // An empty slot on each side of the entry.
+        let list = &mut d.segments[1].observations[2];
+        assert_eq!(list.proposed_role, "display_attributes_candidate");
+        let empty = || FieldObservation {
+            name: "attribute_entry",
+            value: w(0),
+            source: source(),
+        };
+        list.fields.insert(0, empty());
+        list.fields.push(empty());
+        let scene = experimental_scene(&d, &Limits::default());
+        if major < 9 {
+            assert_eq!(scene.spaces[0].items.len(), 1, "major {major}");
+            assert!(scene.spaces[0].items[0].style.visible);
+        } else {
+            assert!(scene.spaces.is_empty(), "major {major}");
+        }
+    }
+}
+
+#[test]
+fn early_view_placements_without_cache_bounds_keep_the_view_and_the_sheet() {
+    let mut d = placement_doc();
+    for segment in &mut d.segments {
+        segment.registry.major = 7;
+    }
+    d.segments[0].observations[0].fields.extend([
+        FieldObservation {
+            name: "view_bitmap_reference",
+            value: w(0x80000002),
+            source: source(),
+        },
+        FieldObservation {
+            name: "view_name_unresolved",
+            value: FieldValue::Utf16("View A".into()),
+            source: source(),
+        },
+    ]);
+    d.segments[0]
+        .observations
+        .push(observation(1, "stored_view_bitmap_candidate", vec![]));
+    let s = experimental_scene(&d, &Limits::default());
+    assert_eq!(s.spaces.len(), 1, "{:?}", s.diagnostics);
+    assert_eq!(s.spaces[0].views.len(), 1);
+    assert_eq!(s.spaces[0].views[0].name, "View A");
+    assert!(s.spaces[0].views[0].cache_bounds.is_none());
+    assert!(s.spaces[0].views[0].image_reference.is_none());
+    assert!(s.spaces[0].views[0]
+        .diagnostics
+        .contains(&"view_cache_bounds_absent"));
+    assert!(s.spaces[0]
+        .omitted
+        .iter()
+        .any(|o| o.record_ordinal == 1 && o.reason == "view_cache_bounds_absent"));
+    // The vector display of the view is still shown.
+    assert_eq!(s.spaces[0].items.len(), 1);
+    assert!(s.spaces[0]
+        .items
+        .iter()
+        .all(|i| !matches!(i.geometry, DisplayGeometry::Image { .. })));
+}
+
+fn early_stroke(mask: u32, list_type: u16, width: f32, dashes: &[f64]) -> PayloadObservation {
+    observation(
+        101,
+        "stroke_override_candidate",
+        vec![
+            ("stroke_mask", w(mask)),
+            (
+                "stroke_flags",
+                FieldValue::U16(u16::from(dashes.is_empty())),
+            ),
+            ("stroke_width", FieldValue::F32(vec![width])),
+            ("stroke_mode", FieldValue::U16(1)),
+            ("stroke_pattern", FieldValue::U16(u16::MAX)),
+            ("stroke_byte", FieldValue::U8(0)),
+            ("stroke_list_type", FieldValue::U16(list_type)),
+            ("stroke_dashes", FieldValue::F64(dashes.to_vec())),
+            ("stroke_parameters", FieldValue::F32(vec![0.])),
+            ("stroke_tail_unresolved", w(28110)),
+        ],
+    )
+}
+
+#[test]
+fn early_mask_one_strokes_carry_the_width_and_dashes_of_majors_6_to_8() {
+    let styled = |major: u8, attribute: PayloadObservation| {
+        let mut d = placement_doc();
+        for segment in &mut d.segments {
+            segment.registry.major = major;
+        }
+        attach_attribute(&mut d, 1, attribute);
+        experimental_scene(&d, &Limits::default())
+    };
+    for major in [6u8, 7, 8] {
+        let s = styled(
+            major,
+            early_stroke(1, 2, 0.025, &[0.03, -0.0075, 0.00125, -0.0075]),
+        );
+        let style = &s.spaces[0].items[0].style;
+        assert_eq!(style.width, Some(0.025_f32 as f64), "major {major}");
+        assert_eq!(
+            style.dash.as_deref(),
+            Some(&[0.03, 0.0075, 0.00125, 0.0075][..])
+        );
+        assert!(!style.unresolved.contains(&"stroke_mask_not_interpreted"));
+        // A continuous stroke has an empty dash list.
+        let s = styled(major, early_stroke(1, 2, 0.05, &[]));
+        let style = &s.spaces[0].items[0].style;
+        assert_eq!(style.width, Some(0.05_f32 as f64));
+        assert_eq!(style.dash.as_deref(), Some(&[][..]));
+        // The form that is not a length keeps the inherited stroke, flagged.
+        let s = styled(major, early_stroke(1, 0, 1., &[]));
+        let style = &s.spaces[0].items[0].style;
+        assert_eq!((style.width, style.dash.as_ref()), (None, None));
+        assert!(style
+            .unresolved
+            .contains(&"stroke_override_form_not_interpreted"));
+        // Other masks stay uninterpreted, and bad values fail closed.
+        for mask in [4, 8] {
+            let s = styled(major, early_stroke(mask, 2, 0.025, &[]));
+            let style = &s.spaces[0].items[0].style;
+            assert_eq!((style.width, style.dash.as_ref()), (None, None));
+            assert!(style.unresolved.contains(&"stroke_mask_not_interpreted"));
+        }
+        for bad in [
+            early_stroke(1, 2, 0., &[]),
+            early_stroke(1, 2, -1., &[]),
+            early_stroke(1, 2, f32::NAN, &[]),
+            early_stroke(1, 2, 0.025, &[0.03]),
+            early_stroke(1, 2, 0.025, &[-0.03, 0.01]),
+            early_stroke(1, 2, 0.025, &[0.03, 0.]),
+        ] {
+            assert!(styled(major, bad).spaces.is_empty(), "major {major}");
+        }
+    }
+    // Later majors read mask 8 only; their mask-1 overrides stay flagged.
+    for major in [9u8, 10, 11, 31] {
+        let s = styled(major, early_stroke(1, 2, 0.025, &[0.03, -0.0075]));
+        let style = &s.spaces[0].items[0].style;
+        assert_eq!(
+            (style.width, style.dash.as_ref()),
+            (None, None),
+            "major {major}"
+        );
+        assert!(style.unresolved.contains(&"stroke_mask_not_interpreted"));
+    }
+}
+
+#[test]
+fn planar_ellipses_keep_their_radii_on_their_own_axes_and_flag_partial_arcs() {
+    let tau = std::f64::consts::TAU;
+    let make = |start: f64, end: f64| {
+        let mut d = placement_doc();
+        for segment in &mut d.segments {
+            segment.registry.major = 6;
+        }
+        d.segments[1].observations[1] = observation(
+            1,
+            "stored_planar_ellipse_candidate",
+            vec![
+                ("owner_reference", w(0x80000001)),
+                (
+                    "planar_ellipse_center_radii_axes_angles",
+                    FieldValue::F64(vec![10., 20., 0.5, 0.25, 0., -1., -1., 0., start, end]),
+                ),
+            ],
+        );
+        d
+    };
+    let s = experimental_scene(&make(0., tau), &Limits::default());
+    assert_eq!(s.spaces.len(), 1, "{:?}", s.diagnostics);
+    let item = &s.spaces[0].items[0];
+    let DisplayGeometry::Curve {
+        center,
+        u,
+        v,
+        start,
+        end,
+        filled,
+    } = &item.geometry
+    else {
+        panic!()
+    };
+    // The first radius runs along the first row, the second along the second.
+    assert_eq!(
+        (*center, *u, *v),
+        ([10., 20., 0.], [0., -0.5, 0.], [-0.25, 0., 0.])
+    );
+    assert_eq!((*start, *end, *filled), (0., tau, None));
+    assert!(item.style.unresolved.is_empty());
+    // The sense of the angle was not established: a partial arc is flagged.
+    let s = experimental_scene(&make(0.5, 2.), &Limits::default());
+    let item = &s.spaces[0].items[0];
+    assert!(
+        matches!(item.geometry, DisplayGeometry::Curve { start, end, .. } if start == 0.5 && end == 2.)
+    );
+    assert_eq!(
+        item.style.unresolved,
+        ["planar_ellipse_arc_sense_unverified"]
+    );
+    // A frame the decoder would not admit discards the sheet.
+    let mut bad = make(0., tau);
+    bad.segments[1].observations[1].fields[1].value =
+        FieldValue::F64(vec![10., 20., 0.5, 0.25, 1., 0., 0., 1., 0., tau]);
+    assert!(experimental_scene(&bad, &Limits::default())
+        .spaces
+        .is_empty());
 }
